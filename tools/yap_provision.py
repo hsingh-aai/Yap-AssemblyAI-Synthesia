@@ -4,7 +4,7 @@
 # ///
 """Write Wi-Fi + LiveKit room settings to the StopWatch's NVS for firmware/yap (ESP-IDF build).
 
-Reads WIFI_SSID, WIFI_PASSWORD, LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET from avatar/.env. It mints a room
+Reads WIFI_SSID, WIFI_PASSWORD (and up to four more saved networks, WIFI_SSID_2/WIFI_PASSWORD_2 ...), LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET from avatar/.env. It mints a room
 token on this Mac (the API secret never leaves it), with the agent dispatched into the room, builds an NVS image
 (namespace "watch": ssid, pass, url, room passes tok0..tokN-1; with --aai also namespace "aai": the AssemblyAI key) and
 flashes ONLY the NVS partition (0x9000, 24 KB). It replaces everything there, including a network picked on the watch. Nothing is printed;
@@ -126,6 +126,10 @@ def main() -> int:
         rows = ["key,type,encoding,value", "watch,namespace,,",
                 f"ssid,data,string,{csv_value(env['WIFI_SSID'])}",
                 f"pass,data,string,{csv_value(env['WIFI_PASSWORD'])}",
+                # More saved networks, tried in order when the first isn't in range: WIFI_SSID_2/WIFI_PASSWORD_2 ...
+                *[row for i in range(2, 6) if env.get(f"WIFI_SSID_{i}")
+                  for row in (f"ssid{i - 1},data,string,{csv_value(env[f'WIFI_SSID_{i}'])}",
+                              f"pass{i - 1},data,string,{csv_value(env.get(f'WIFI_PASSWORD_{i}', ''))}")],
                 f"url,data,string,{csv_value(env['LIVEKIT_URL'])}",
                 *[f"tok{i},data,string,{csv_value(t)}" for i, t in enumerate(tokens)],
                 f"tok_n,data,u32,{len(tokens)}",
@@ -157,6 +161,8 @@ def main() -> int:
             return 1
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    extra = [env[f"WIFI_SSID_{i}"] for i in range(2, 6) if env.get(f"WIFI_SSID_{i}")]
+    print(f"Saved networks: {', '.join([env['WIFI_SSID'], *extra])} (passwords not shown)")
     print(f"Wrote Wi-Fi + room settings (not shown) to {port}: {len(tokens)} room passes ({rooms[0]} ... -{len(tokens) - 1}), identity watch-{device}, "
           f"agent '{args.agent_name}' ({args.turn_mode}), passes valid {args.hours:g} h, lip-sync delay {args.av_ms} ms, frames {args.frame_px} px at {args.fps} fps, quality {args.quality}{', reliable channel' if args.reliable else ''}, shown at {args.view_px} px{', AssemblyAI key' if args.aai else ''}.")
     return 0

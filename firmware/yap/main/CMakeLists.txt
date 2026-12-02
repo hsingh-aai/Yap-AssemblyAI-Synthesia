@@ -9,7 +9,7 @@ endif()
 
 idf_component_register(SRCS "main.c" "example.c" "board.c" "media.c" "video.cpp"
                             "app.c" "input.c" "ui.cpp" "mode_avatar.c" "mode_info.c"
-                            "audio.c" "mode_blurt.c" "wifi.c" "keyboard.cpp" "mode_wifi.cpp" "stt.c" "llm.c" "mode_notes.c"
+                            "audio.c" "mode_blurt.c" "wifi.c" "wifi_known.c" "keyboard.cpp" "mode_wifi.cpp" "stt.c" "llm.c" "mode_notes.c"
                             "face.c" ${YAP_FACES_SRC}
                        INCLUDE_DIRS "."
                        REQUIRES livekit__livekit espressif__esp_codec_dev espressif__es8311 espressif__esp_capture

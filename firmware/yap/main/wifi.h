@@ -37,6 +37,18 @@ int wifi_scan(wifi_net_t *out, int max);
 bool wifi_load(char *ssid, size_t ssid_len, char *pass, size_t pass_len);
 void wifi_save(const char *ssid, const char *pass);
 
+/// Saved networks: the one saved last (from the picker or provisioning, NVS "ssid"/"pass") first, then up to
+/// WIFI_KNOWN_MAX - 1 more from provisioning (NVS "ssid1"/"pass1" ...: the office, a hotspot, home).
+#define WIFI_KNOWN_MAX 5
+typedef struct { char ssid[33]; char pass[65]; } wifi_known_t;
+int wifi_known(wifi_known_t *out, int max);
+/// The saved password for ssid, if it's a saved network.
+bool wifi_known_pass(const char *ssid, char *pass, size_t pass_len);
+/// Boot: scan, then join the first saved network that's in range (in the order above), trying the next if one
+/// fails. If none was heard, try the first anyway (a hidden network). Blocks; true if connected. joined gets the
+/// network it joined, or the last one it tried.
+bool wifi_join_known(char *joined, size_t joined_len);
+
 /// Wait up to timeout_ms for the clock to be set (TLS needs it). True if set.
 bool wifi_wait_time(int timeout_ms);
 

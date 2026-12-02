@@ -109,13 +109,12 @@ void app_main(void)
 
     wifi_init();
     bool wifi_ok = false;
-    if (have_wifi) {
+    if (have_wifi) {  // the first saved network that's in range (wifi.h)
         splash("joining Wi-Fi");
-        wifi_join(ssid, pass);
-        int r;
-        while ((r = wifi_join_poll()) == 0) vTaskDelay(pdMS_TO_TICKS(100));
-        wifi_ok = r > 0;
-        if (!wifi_ok) ui_log("boot: Wi-Fi '%s' failed: %s", ssid, wifi_why());
+        char joined[33] = "";
+        wifi_ok = wifi_join_known(joined, sizeof joined);
+        if (wifi_ok) ui_log("boot: joined '%s'", joined);
+        else ui_log("boot: Wi-Fi '%s' failed: %s", joined, wifi_why());
     }
     if (wifi_ok) {
         splash("setting the clock");

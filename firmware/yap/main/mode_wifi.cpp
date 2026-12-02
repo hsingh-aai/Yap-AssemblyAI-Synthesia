@@ -146,12 +146,12 @@ static void choose(int idx, const char *prefill)
         start_join("");
         return;
     }
-    // Pre-fill the saved password if this is the saved network (re-joining after a drop).
-    char sssid[33] = "", spass[65] = "";
-    wifi_load(sssid, sizeof sssid, spass, sizeof spass);
+    // Pre-fill the password if this is one of the saved networks (re-joining, or the office/hotspot ones).
+    char spass[65] = "";
+    wifi_known_pass(nets[idx].ssid, spass, sizeof spass);
     char prompt[48];
     snprintf(prompt, sizeof prompt, "password for %.28s", nets[idx].ssid);
-    kb_begin("WI-FI", prompt, prefill ? prefill : (strcmp(sssid, nets[idx].ssid) == 0 ? spass : ""));
+    kb_begin("WI-FI", prompt, prefill ? prefill : spass);
     st = ST_KEYBOARD;
     app_set_modal(true);
     kb_draw();
