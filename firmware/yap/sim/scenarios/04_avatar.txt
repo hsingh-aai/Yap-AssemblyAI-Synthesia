@@ -1,0 +1,45 @@
+# Avatar: example.c joins a (fake) LiveKit room; the fake agent streams real 155 px avatar frames and its states.
+b
+b
+until enter Avatar
+wait 300
+a
+wait 300
+shot avatar_waking
+until Room state: Connected
+wait 250
+shot avatar_connected
+until "avatar_video":false
+wait 300
+shot avatar_joining
+until "s":"listening"
+wait 800
+shot avatar_live
+
+# Push-to-talk: hold yellow (green ring), let go (amber ring while the agent thinks), then it speaks
+hold a
+wait 500
+shot avatar_ptt_held
+release a
+until "s":"thinking"
+wait 500
+shot avatar_thinking
+until "s":"speaking"
+wait 800
+shot avatar_speaking
+
+# The agent ends its session: the room closes and the watch says how to wake it
+agent leave
+until ROOM close
+wait 400
+shot avatar_asleep
+a
+until "s":"listening"
+wait 800
+shot avatar_woken
+
+# Leaving the mode closes the room and gives the screen back to the carousel
+b
+until ROOM close
+wait 400
+shot avatar_left_to_wifi

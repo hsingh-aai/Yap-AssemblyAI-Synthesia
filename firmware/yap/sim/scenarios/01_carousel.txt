@@ -1,0 +1,36 @@
+# The carousel: blue steps through every mode's resting face and wraps round; yellow + blue goes home from anywhere.
+shot carousel_1_blurt
+b
+until enter Scrib
+wait 300
+shot carousel_2_notetaker
+b
+until enter Avatar
+wait 300
+shot carousel_3_avatar
+b
+until enter Wi-Fi
+wait 300
+shot carousel_4_wifi
+b
+until enter Status
+wait 300
+shot carousel_5_status
+b
+until enter Log
+wait 300
+shot carousel_6_log
+b
+until enter Blurt
+wait 300
+shot carousel_7_wraps_to_blurt
+b
+b
+until enter Avatar
+wait 300
+shot carousel_8_avatar_before_home
+home
+until enter Blurt
+wait 300
+shot carousel_9_home_from_avatar
+expect-log app: home

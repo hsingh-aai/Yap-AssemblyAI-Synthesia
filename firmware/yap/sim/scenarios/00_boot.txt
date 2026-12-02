@@ -1,0 +1,9 @@
+# Boot: the splash while the watch joins its saved Wi-Fi and sets the clock, then the first mode (Blurt).
+# Lines before "ready" run while app_main() is still booting.
+wait 300
+shot boot_joining_wifi
+until WIFI joining 'Yap Demo'
+wait 1500
+shot boot_setting_clock
+ready
+shot boot_first_mode

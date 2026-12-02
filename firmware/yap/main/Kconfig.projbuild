@@ -1,0 +1,18 @@
+menu "StopWatch LiveKit"
+
+    config LK_EXAMPLE_SPEAKER_VOLUME
+        int "Default speaker volume (0-100%)"
+        default 85
+        range 0 100
+
+    config LK_WATCH_USE_AEC
+        bool "Echo cancellation (mic + DAC reference from the ES8311)"
+        default y
+        help
+            Uses the SDK's AEC capture source with 2 channels from the ES8311 (left = mic, right = DAC output).
+            Turn off to fall back to plain mic capture (push-to-talk only).
+
+endmenu
+
+# Wi-Fi, server URL and room token are NOT build settings: they are written to the device's NVS
+# (namespace "watch") by tools/yap_provision.py, so no secret ends up in sdkconfig or the source.

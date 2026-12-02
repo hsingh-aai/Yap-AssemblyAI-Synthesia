@@ -1,0 +1,15 @@
+# A watch with nothing provisioned: no Wi-Fi, no room, no AssemblyAI key. It boots into the Wi-Fi mode.
+options no-wifi no-room no-key
+shot unprovisioned_wifi
+home
+until enter Blurt
+wait 300
+shot unprovisioned_blurt_no_key
+b
+until enter Scrib
+wait 300
+shot unprovisioned_notes_no_key
+b
+until enter Avatar
+wait 300
+shot unprovisioned_avatar_not_set_up

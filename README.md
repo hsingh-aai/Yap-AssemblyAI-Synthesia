@@ -468,9 +468,8 @@ not available to this board. It joins a LiveKit room as a participant and the
 frontend is an ordinary LiveKit client, so it needs a WebRTC video
 subscriber; LiveKit's ESP32 SDK is audio-only, ESP-IDF-only and a developer
 preview, and decoding live video onto a 466 px panel is out regardless. So it
-runs on a booth screen next to the device, in `avatar/` — the same Jack,
-reading his persona from the same stored AssemblyAI agent so the two cannot
-drift apart. AssemblyAI does the transcription there too, with its own
+runs on a booth screen next to the device, in `avatar/`. (Since December 2026
+it runs on the watch too, as Juno: see `avatar/README.md` and `firmware/yap`.) AssemblyAI does the transcription there too, with its own
 endpointing model deciding when a turn ends.
 
 What follows is the avatar the device itself can have.

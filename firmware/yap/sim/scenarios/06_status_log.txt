@@ -1,0 +1,18 @@
+# Status and Log, and the power button (the simulator stays on, like a watch whose power chip ignored the command).
+b
+b
+b
+b
+until enter Status
+wait 300
+shot status
+b
+until enter Log
+wait 300
+shot log
+power
+wait 300
+shot power_turning_off
+until power: shutdown didn't take
+wait 400
+shot power_still_on

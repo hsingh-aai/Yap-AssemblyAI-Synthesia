@@ -1,0 +1,12 @@
+# The saved Wi-Fi password is wrong: the boot join fails and the watch opens the Wi-Fi mode to fix it.
+options bad-wifi
+wait 300
+shot bad_wifi_boot_joining
+ready
+shot bad_wifi_wrong_password
+b
+b
+until enter Log
+wait 300
+shot bad_wifi_log
+expect-log boot: Wi-Fi 'Yap Demo' failed: wrong password

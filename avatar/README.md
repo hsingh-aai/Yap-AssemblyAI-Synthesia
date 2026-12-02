@@ -1,19 +1,30 @@
-# Jack, on a screen
+# Juno, the Yap avatar
 
-The device in your hand runs the AssemblyAI Voice Agent API over a plain
-WebSocket. This runs the same Jack on a booth monitor with a Synthesia
-interactive avatar, so there is a face to talk to while the thing you are
-holding does the talking.
+Juno is a Synthesia interactive avatar (Jenny's face, AssemblyAI's aai-kyla
+voice) that you talk to on the watch's Yap mode or on a booth monitor. She
+replaced Jack the Roaster, the old pumpkin persona from the Voice Agent API,
+in December 2026. Her persona is `PERSONA` and `GREETING` in `agent.py`.
 
-## Why it is not on the device
+## On the watch too, since December
 
-Synthesia's interactive avatar joins a LiveKit room as a participant and
-lip-syncs the agent's speech in real time. The frontend is an ordinary
-LiveKit client, which means a WebRTC video subscriber. An ESP32-S3 cannot be
-one: LiveKit's ESP32 SDK is audio-only, ESP-IDF-only and still a developer
-preview, and decoding live video onto a 466 px panel is not on the table
-regardless. The device keeps its own mouth-frame avatar, which is the only
-kind it can have; see the main README.
+It used to live only on the booth screen: the watch can't decode WebRTC video.
+Synthesia's Merveen Pandoo found the way round it, and `firmware/yap` is their
+firmware (see `firmware/yap/ORIGIN.md`). The watch joins the LiveKit room
+itself, and this agent, already in the room, turns the avatar's video into
+155 px JPEGs and sends them as LiveKit data packets (`stopwatch.py`, their code,
+unchanged). The voice arrives as an ordinary audio track.
+
+When the first participant is a `watch-…` identity the agent switches to
+push-to-talk: hold yellow, talk, let go. A browser gets hands-free talking as
+before. Either way the session ends after 60 s with nobody talking, or if the
+avatar drops, and the room is deleted: on a plan that allows one avatar at a
+time, a forgotten watch would otherwise hold it for everyone.
+
+Test without a watch, against the running agent:
+
+```bash
+.venv/bin/python scripts/fake_watch.py --control data --size 155 --fps 20 --seconds 20
+```
 
 ## Where it runs
 
@@ -32,20 +43,16 @@ defaults (`devkey` / `secret`) if you go that way.
   dialect so the `openai` plugin drives it with just a `base_url`. And the
   voice via `assemblyai.TTS` — first audio in about 0.1 s in a live room.
   No OpenAI key, no Cartesia, no LiveKit Inference.
-* **Pick a non-reasoning model.** `claude-haiku-5-5` answered Jack's prompt
+* **Pick a non-reasoning model.** `claude-haiku-5-5` answered the old persona's prompt
   with `reasoning_tokens=120` and an **empty string**: it spent its whole
   budget thinking. `gemini-3.5-flash-lite` answers in 0.9 s with none, and is
-  what the firmware's Notetaker already uses.
+  what the firmware's Scrib (notetaker) already uses.
 * **The greeting goes straight to the voice** with `session.say()`. It is a
-  fixed line from the stored agent, so asking the LLM to repeat it cost a
+  fixed line (`GREETING`), so asking the LLM to repeat it cost a
   round trip — and failed outright behind the gateway, because Gemini rejects
   a request with no user turn (`at least one contents field is required`).
   The quickstart's OpenAI Realtime model tolerated that; Gemini does not.
-* **Jack's persona is fetched from the stored AssemblyAI agent**, off the
-  event loop. The device references that agent by id and so does this, so
-  the two cannot drift apart. Fetching it on the loop stalled audio for
-  277 ms on the first run, and LiveKit said so.
-* `agent_name` is `pocketvoice-jack` in both `agent.py` and `server.py`.
+* `agent_name` is `yap` in `agent.py`, `server.py` and `tools/yap_provision.py`.
   Those must match or the worker never joins the room.
 * The quickstart's `realtime_preflight.py` shim is gone: it only existed to
   give Realtime models the head start LiveKit already gives cascaded ones.
@@ -88,7 +95,7 @@ Open <http://localhost:8080> and press Start. Do not use
 
 `.env` is gitignored and `.env.example` is the committed copy with the values
 stripped. `SYNTHESIA_API_KEY` is server-side only and must never reach the
-browser. `AVATAR_ID` is Kenji, the "Aristotle" face from Synthesia's RAG quickstart; Jenny, the one the minimal quickstart
+browser. `AVATAR_ID` is Jenny, with the AssemblyAI voice `aai-kyla` (the pairing Synthesia's own StopWatch agent uses); Kenji, the "Aristotle" face, was the one before
 ships with; a custom avatar has to be converted with
 `POST /api/interactive-avatars/avatars` and polled until its status is
 `completed`.

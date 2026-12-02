@@ -1,0 +1,37 @@
+# Blurt: tap, talk, tap; the words go over USB as a [say] line. Words come from the scripted STT (transcript "blurt" in sim/src/script.cpp).
+stt blurt
+a
+until STT session
+wait 100
+shot blurt_connecting
+until STT ready
+wait 350
+shot blurt_listening
+# Blurt shows no words on the watch (Keenan's design: they go to the computer), so nothing reads the partials
+# here and the fake STT's "partial turn" log lines never come; give the script time to speak instead.
+wait 4000
+shot blurt_talked
+a
+wait 120
+shot blurt_finishing
+until STT done
+wait 300
+shot blurt_result
+expect-log [say] Okay, so this is Blurt
+
+# The session works but hears nothing
+stt silent
+a
+until STT ready
+wait 800
+a
+until STT done
+wait 300
+shot blurt_heard_nothing
+
+# The connection drops before any words
+stt fail
+a
+until STT failed
+wait 400
+shot blurt_didnt_work

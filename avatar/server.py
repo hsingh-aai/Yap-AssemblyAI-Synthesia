@@ -31,7 +31,7 @@ async def token(request: web.Request) -> web.Response:
         .with_room_config(
             api.RoomConfiguration(
                 sync_streams=True,
-                agents=[api.RoomAgentDispatch(agent_name="pocketvoice-jack")],
+                agents=[api.RoomAgentDispatch(agent_name="yap")],
             )
         )
         .to_jwt()

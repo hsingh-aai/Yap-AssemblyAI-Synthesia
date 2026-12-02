@@ -1,4 +1,4 @@
-"""Jack, on a screen, with a Synthesia interactive avatar.
+"""Juno, the Yap avatar: a Synthesia interactive avatar on the watch and the booth screen.
 
 The device in your hand runs the AssemblyAI Voice Agent API over a plain
 WebSocket, and that is the right shape for an ESP32. It is the wrong shape
@@ -17,9 +17,9 @@ The whole pipeline is AssemblyAI on one key:
   * Thinking is AssemblyAI's LLM Gateway, which speaks OpenAI's dialect, so
     the openai plugin drives it with nothing but a base_url.
   * Speaking is AssemblyAI's TTS (assemblyai-tts-1).
-  * Jack's persona is fetched from the stored AssemblyAI agent at startup,
-    so the thing on the screen and the thing in your hand cannot drift
-    apart. Edit the agent, restart, both change.
+  * Juno's persona is written here (PERSONA, GREETING). She replaced Jack the
+    Roaster, the old pumpkin persona from the Voice Agent API, in Dec 2026: the
+    voice (aai-kyla) and the face (Jenny) are a woman's now.
 
 Run: python agent.py dev   (`console` mode uses a mock room - no avatar)
 """
@@ -28,21 +28,27 @@ import asyncio
 import json
 import logging
 import os
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 from dotenv import load_dotenv
+from livekit import rtc
 from livekit.agents import (
     Agent,
     AgentSession,
+    AutoSubscribe,
     JobContext,
     WorkerOptions,
     cli,
+    llm,
     metrics,
     room_io,
 )
+from livekit.agents.llm import StopResponse
 from livekit.plugins import assemblyai, openai, silero, synthesia
+
+# Both from merv-synth/assemblyai-hackathon-avatar (commit 27610eb), unchanged:
+import stopwatch  # avatar video as JPEG data packets for the watch, and its push-to-talk
+from idle import IdleWatchdog
 
 # Module-level on purpose: LiveKit plugins must register on the main thread.
 try:
@@ -52,7 +58,7 @@ except (ImportError, OSError):
 
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
-log = logging.getLogger("jack")
+log = logging.getLogger("juno")
 
 AVATAR_ID = os.environ["AVATAR_ID"]
 # Fast and non-reasoning, which on this gateway is not a preference but a
@@ -67,32 +73,19 @@ LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3.5-flash-lite")
 # AssemblyAI's own TTS, which means the whole pipeline - listening, thinking
 # and speaking - is one vendor and one key, with nothing LiveKit-Cloud-only
 # in it. The default is the plugin's own voice; override to taste.
-TTS_VOICE = os.getenv("TTS_VOICE", "49c443a4-8a1d-5f7e-b70b-98bdbd9823c3")
+TTS_VOICE = os.getenv("TTS_VOICE", "aai-kyla")  # matches Jenny, the AVATAR_ID default
 
-# Only used if the agent cannot be read - better a dull Jack than no Jack.
-FALLBACK = """\
-You are Jack the Roaster, a pumpkin-headed ghoul who has been practising his
-jokes for three hundred years. Roast the guest's job the moment they mention
-it. Keep it quick, playful and never mean. This is a spoken conversation, so
-never mention typing or markdown, and answer in one to three short sentences."""
+# Who she is. Short spoken answers: every word is lip-synced and sent to a watch.
+PERSONA = """\
+You are Juno, the voice and face of Yap, a tiny round watch built by AssemblyAI
+and Synthesia. You are quick, warm and a little cheeky: when a guest mentions
+their job, tease it gently, then say something genuinely useful about what
+they could build with voice AI. You know the watch has three modes: Blurt
+types what you say on your computer, Scrib turns a spoken note into a summary
+and a to-do list, and Yap is you. This is a spoken conversation, so never
+mention typing, lists or markdown, and answer in one to three short sentences."""
 
-
-def load_persona() -> tuple[str, str]:
-    """Read Jack's prompt and greeting from the stored AssemblyAI agent."""
-    key, agent_id = os.environ["ASSEMBLYAI_API_KEY"], os.environ["AAI_AGENT_ID"]
-    req = urllib.request.Request(
-        f"https://agents.assemblyai.com/v1/agents/{agent_id}",
-        headers={"Authorization": f"Bearer {key}"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            d = json.load(r)
-        log.info("persona: %s", d.get("name", "?"))
-        return d["system_prompt"], d.get("greeting", "")
-    except (urllib.error.URLError, KeyError, ValueError) as e:
-        log.warning("could not read agent %s (%s); using the fallback persona",
-                    agent_id, e)
-        return FALLBACK, ""
+GREETING = "Hi, I'm Juno. Tell me what you do and I'll tell you what to build."
 
 
 def quail_audio_input() -> room_io.AudioInputOptions:
@@ -115,12 +108,39 @@ def quail_audio_input() -> room_io.AudioInputOptions:
     )
 
 
+# Said word for word when a push-to-talk turn has no words in it (a silent mic,
+# or the button let go before anything was said). With manual turn detection
+# LiveKit skips its own empty-transcript check, so without this the LLM answers
+# nothing and makes something up. Merveen's agent does the same.
+MISSED_TURN_LINE = "Sorry, I didn't catch that. Hold yellow and try again."
+
+# A watch left in Avatar mode, or a browser tab left open, would otherwise hold
+# a paid Synthesia session for ever - and on a plan that allows one at a time,
+# hold it for everyone. Merveen's agent uses 60 s too.
+IDLE_TIMEOUT_S = float(os.getenv("IDLE_TIMEOUT_S", "60"))
+AVATAR_IDENTITY = "synthesia-avatar-agent"
+
+
+class YapAgent(Agent):
+    async def on_user_turn_completed(self, turn_ctx: llm.ChatContext,
+                                     new_message: llm.ChatMessage) -> None:
+        if not (new_message.text_content or "").strip():
+            log.info("empty user turn: no words heard, not calling the LLM")
+            self.session.say(MISSED_TURN_LINE, add_to_chat_ctx=False)
+            raise StopResponse()
+
+
 def prewarm(proc) -> None:
     proc.userdata["vad"] = silero.VAD.load()
 
 
 async def entrypoint(ctx: JobContext) -> None:
-    await ctx.connect()
+    # Audio only. The agent never needs the avatar's video itself, and if it
+    # auto-subscribes, the track is already subscribed by the time stopwatch.py
+    # starts looking for it - and the relay skips a track it didn't subscribe
+    # to, so the watch got no frames at all. Found by the Fable review; this is
+    # what Merveen's agent does.
+    await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
 
     # Don't start an avatar for an empty room. A browser that opens the room
     # and then fails - mic permission denied is the usual one - leaves the
@@ -129,7 +149,7 @@ async def entrypoint(ctx: JobContext) -> None:
     # That happened twice while building this. Wait for a person; give up if
     # none arrives.
     try:
-        await asyncio.wait_for(ctx.wait_for_participant(), timeout=30)
+        first = await asyncio.wait_for(ctx.wait_for_participant(), timeout=30)
     except asyncio.TimeoutError:
         log.info("nobody joined %s within 30 s; not starting an avatar", ctx.room.name)
         ctx.shutdown(reason="no participant")
@@ -137,7 +157,19 @@ async def entrypoint(ctx: JobContext) -> None:
 
     # Off the event loop: a blocking fetch here stalled the agent's audio loop
     # for 277 ms on the first run, and LiveKit said so.
-    instructions, greeting = await asyncio.to_thread(load_persona)
+    instructions, greeting = PERSONA, GREETING
+    # A StopWatch joins as "watch-<id>" (firmware/yap). It can't decode WebRTC
+    # video, so stopwatch.py below sends it the avatar as small JPEGs instead.
+    on_watch = stopwatch.is_watch(first.identity)
+    # tools/yap_provision.py --turn-mode can force a mode through the dispatch
+    # metadata; without it, a watch means push-to-talk and a browser hands-free.
+    try:
+        forced = json.loads(ctx.job.metadata or "{}").get("turn_mode")
+    except ValueError:
+        forced = None
+    if forced in ("ptt", "auto"):
+        on_watch = forced == "ptt"
+    log.info("first participant %s (%s)", first.identity, "watch" if on_watch else "browser")
 
     session = AgentSession(
         # AssemblyAI does the listening, and also the end-of-turn call below.
@@ -151,14 +183,35 @@ async def entrypoint(ctx: JobContext) -> None:
             api_key=os.environ["ASSEMBLYAI_API_KEY"],
         ),
         tts=assemblyai.TTS(voice=TTS_VOICE),
-        vad=ctx.proc.userdata["vad"],
-        turn_handling={
-            "turn_detection": "stt",
-            "preemptive_generation": {"enabled": True},
-            "interruption": {"min_duration": 0.75, "min_words": 1,
-                             "false_interruption_timeout": 2.0},
-        },
+        vad=None if on_watch else ctx.proc.userdata["vad"],
+        turn_handling=(
+            # The watch is push-to-talk: hold the button, talk, let go. Its mic
+            # and speaker share a codec, so there is nothing to interrupt with,
+            # and the avatar's audio can't pause anyway.
+            {"turn_detection": "manual",
+             "interruption": {"enabled": False, "resume_false_interruption": False}}
+            if on_watch else
+            {"turn_detection": "stt",
+             "preemptive_generation": {"enabled": True},
+             "interruption": {"min_duration": 0.75, "min_words": 1,
+                              "false_interruption_timeout": 2.0}}
+        ),
+        user_away_timeout=None,  # idle shutdown is the watchdog's job, below
     )
+
+    watchdog = IdleWatchdog(IDLE_TIMEOUT_S)
+
+    @session.on("agent_state_changed")
+    def _on_agent_state(ev) -> None:
+        watchdog.set_busy("agent", ev.new_state in ("thinking", "speaking"))
+
+    @session.on("user_state_changed")
+    def _on_user_state(ev) -> None:
+        watchdog.set_busy("user", ev.new_state == "speaking")
+
+    @session.on("user_input_transcribed")
+    def _on_transcribed(ev) -> None:
+        watchdog.touch()
 
     @session.on("metrics_collected")
     def on_metrics(ev) -> None:
@@ -179,16 +232,63 @@ async def entrypoint(ctx: JobContext) -> None:
             await asyncio.sleep(2 * (attempt + 1))
 
     await session.start(
-        agent=Agent(instructions=instructions),
+        agent=YapAgent(instructions=instructions),
         room=ctx.room,
-        room_options=room_io.RoomOptions(audio_input=quail_audio_input()),
+        room_options=room_io.RoomOptions(audio_input=quail_audio_input(),
+                                         delete_room_on_close=True),
     )
 
-    # The greeting is a fixed line from the stored agent, so it goes straight
+    # Video for any watch in the room, and ptt.start/ptt.end from its button.
+    # Holding the button counts as activity, so a long question never times out.
+    relay = stopwatch.attach(session, ctx.room, push_to_talk=on_watch,
+                             on_activity=lambda reason, busy: watchdog.set_busy(reason, busy))
+    ctx.add_shutdown_callback(relay.aclose)
+
+    # The same attributes Merveen's agent publishes - after attach(), so nothing
+    # waiting on "avatar" can press the button before the relay is listening.
+    # The watch doesn't read them; their tools (scripts/fake_watch.py) do.
+    await ctx.room.local_participant.set_attributes({
+        "stopwatch.mode": "avatar",
+        "stopwatch.turn_mode": "ptt" if on_watch else "auto",
+        "stopwatch.avatar_identity": AVATAR_IDENTITY,
+    })
+
+    ending = False
+
+    async def end_session(reason: str) -> None:
+        nonlocal ending
+        if ending:
+            return
+        ending = True
+        log.info("ending session: %s", reason)
+        try:
+            await ctx.room.local_participant.set_attributes({"stopwatch.mode": "ending"})
+            await watchdog.aclose()
+            try:
+                await ctx.delete_room()
+            except Exception:
+                log.warning("delete_room failed", exc_info=True)
+        finally:
+            # Always end the job: an open room keeps the avatar running and
+            # billing, and the watch shows "avatar asleep" only once we leave.
+            ctx.shutdown(reason=reason)
+
+    # The plugin only logs a mid-session avatar drop, and our audio keeps going
+    # to a dead avatar, so end the session and let the watch start a fresh one.
+    def _on_participant_disconnected(p: rtc.RemoteParticipant) -> None:
+        if p.identity == AVATAR_IDENTITY and not ending:
+            log.warning("avatar left the room unexpectedly")
+            asyncio.create_task(end_session("avatar_lost"))
+
+    ctx.room.on("participant_disconnected", _on_participant_disconnected)
+
+    # The greeting is a fixed line (GREETING), so it goes straight
     # to the voice. Asking the LLM to repeat it cost a round trip and, behind
     # the gateway, failed outright: Gemini rejects a request with no user turn
     # ("at least one contents field is required"), which the quickstart's
     # OpenAI Realtime model tolerated.
+    if greeting and on_watch:
+        greeting += " Hold the yellow button while you talk to me."
     if greeting:
         session.say(greeting, allow_interruptions=False)
     else:
@@ -198,6 +298,9 @@ async def entrypoint(ctx: JobContext) -> None:
             allow_interruptions=False,
         )
 
+    # From here on, a minute with nobody talking ends the session and frees the avatar.
+    watchdog.start(lambda: end_session("idle_timeout"))
+
 
 if __name__ == "__main__":
     # agent_name makes dispatch explicit: the worker joins only rooms whose
@@ -206,6 +309,6 @@ if __name__ == "__main__":
         WorkerOptions(
             entrypoint_fnc=entrypoint,
             prewarm_fnc=prewarm,
-            agent_name="pocketvoice-jack",
+            agent_name="yap",
         )
     )

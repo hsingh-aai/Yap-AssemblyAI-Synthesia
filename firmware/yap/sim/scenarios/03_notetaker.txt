@@ -1,0 +1,35 @@
+# Scrib (the notetaker): talk, then the LLM Gateway turns it into a summary and a to-do list (transcript "note").
+b
+until enter Scrib
+wait 300
+stt note
+a
+until STT partial turn 2
+wait 900
+shot notes_listening
+a
+wait 120
+shot notes_finishing
+until STT done
+wait 250
+shot notes_summarising
+until LLM answered
+wait 400
+shot notes_ready_face
+wait 2400
+shot notes_result
+expect-log [notes] Demo order agreed
+
+# The summary fails: Notetaker keeps what was said, in pages (transcript "long")
+stt long
+llm fail
+a
+until STT final 4
+wait 600
+a
+until LLM failed
+wait 400
+shot notes_fallback_page1
+a
+wait 400
+shot notes_fallback_page2

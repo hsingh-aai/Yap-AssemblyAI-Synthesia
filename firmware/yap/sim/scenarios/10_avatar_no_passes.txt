@@ -1,0 +1,10 @@
+# Every room pass is used up.
+options no-passes
+b
+b
+until enter Avatar
+wait 300
+a
+until No room passes left
+wait 400
+shot avatar_no_passes

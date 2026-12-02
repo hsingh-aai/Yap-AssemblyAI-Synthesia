@@ -1,0 +1,80 @@
+# Wi-Fi: scan, pick, type a password on the round keyboard, join. Networks and passwords: sim/src/script.cpp.
+# Taps use screen coordinates from the current layout (list rows at y = 122 + 38 * row; keyboard rows at
+# y = 156 / 196 / 236 / 276 / 316). If the layout changes, these change with it.
+b
+b
+b
+until enter Wi-Fi
+wait 300
+shot wifi_status
+a
+wait 200
+shot wifi_scanning
+until WIFI scan done
+wait 300
+shot wifi_list_page1
+b
+wait 300
+shot wifi_list_page2
+b
+wait 300
+
+# The saved network: its password is pre-filled, yellow joins
+tap 234 122
+wait 300
+shot wifi_keyboard_saved
+a
+wait 300
+shot wifi_joining
+until WIFI join ok
+wait 300
+shot wifi_connected
+expect-log WIFI saved 'Yap Demo'
+a
+wait 300
+
+# Another network with the wrong password
+a
+until WIFI scan done
+wait 300
+tap 234 160
+wait 300
+shot wifi_keyboard
+tap 49 276
+wait 150
+tap 255 196
+wait 150
+tap 36 236
+wait 150
+tap 428 196
+wait 300
+shot wifi_keyboard_typed
+tap 86 316
+wait 300
+shot wifi_keyboard_symbols
+tap 86 316
+wait 150
+tap 381 316
+until WIFI join failed
+wait 300
+shot wifi_wrong_password
+a
+wait 300
+b
+wait 300
+
+# An open network that is out of reach (the watch goes back to the saved one)
+wifi fail
+tap 234 198
+wifi ok
+until WIFI join failed
+wait 300
+shot wifi_out_of_range
+
+# Blue on the result screen: mode_wifi.cpp goes back to its status face and clears the modal flag, but app.c checks
+# that flag again after the mode's handler, so the same blue release also moves the carousel on, to Status. This
+# shot shows that (a firmware bug, see sim/README.md "Found with the simulator").
+b
+wait 1700
+shot wifi_blue_on_result_lands_on_status
+expect-log enter Status
