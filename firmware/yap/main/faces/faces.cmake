@@ -1,5 +1,5 @@
-# Turns faces/*.jpg (Keenan's character faces, made by tools/keenan_faces.py) into one C file of byte arrays plus a
-# name table, at configure time. The firmware (main/CMakeLists.txt) and the simulator (sim/CMakeLists.txt) both use
+# Turns faces/*.jpg (Keenan's character faces and their in-between patches, made by tools/keenan_faces.py) into one
+# C file of byte arrays plus a name table, at configure time. The firmware (main/CMakeLists.txt) and the simulator (sim/CMakeLists.txt) both use
 # it, so the faces need no filesystem and no linker tricks. Changing a JPEG re-runs CMake.
 function(yap_faces_source out_file)
   file(GLOB jpgs CONFIGURE_DEPENDS ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/*.jpg)
@@ -9,13 +9,22 @@ function(yap_faces_source out_file)
   set(table "")
   foreach(f ${jpgs})
     get_filename_component(n ${f} NAME_WE)
+    # <who>_<state>_<frame> is a whole face; <who>_<state>_<frame>_x<X>_y<Y> is an in-between patch at X,Y.
+    set(key ${n})
+    set(px 0)
+    set(py 0)
+    if(n MATCHES "^(.*)_x([0-9]+)_y([0-9]+)$")
+      set(key ${CMAKE_MATCH_1})
+      set(px ${CMAKE_MATCH_2})
+      set(py ${CMAKE_MATCH_3})
+    endif()
     file(READ ${f} hex HEX)
     string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," hex "${hex}")
     string(APPEND src "static const uint8_t ${n}[] = {${hex}};\n")
-    string(APPEND table "    { \"${n}\", ${n}, sizeof ${n} },\n")
+    string(APPEND table "    { \"${key}\", ${n}, sizeof ${n}, ${px}, ${py} },\n")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${f})
   endforeach()
-  string(APPEND src "\nconst face_jpg_t face_jpgs[] = {\n${table}    { 0, 0, 0 },\n};\n")
+  string(APPEND src "\nconst face_jpg_t face_jpgs[] = {\n${table}    { 0, 0, 0, 0, 0 },\n};\n")
   file(WRITE ${out_file}.tmp "${src}")
   file(COPY_FILE ${out_file}.tmp ${out_file} ONLY_IF_DIFFERENT)
 endfunction()

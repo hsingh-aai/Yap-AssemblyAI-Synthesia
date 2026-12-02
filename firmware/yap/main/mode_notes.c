@@ -91,13 +91,13 @@ static void face(const char *title, const char *status, uint32_t status_color, c
 static void idle_face(void)
 {
     if (!stt_has_key()) face("Scrib", "no AssemblyAI key on this watch", UI_ERROR, "provision with --aai", UI_MUTED);
-    else face_show(&anim, FACE_SCRIB, FACE_IDLE, 900, NULL);
+    else face_show(&anim, FACE_SCRIB, FACE_IDLE, NULL);
 }
 
 static void nothing_face(const char *why)
 {
     ui_log("scrib: %s", why);
-    face_show(&anim, FACE_SCRIB, FACE_NOTHING, 700, NULL);
+    face_show(&anim, FACE_SCRIB, FACE_NOTHING, NULL);
 }
 
 // Drawn over the listening face: finished words in Scrib's pale lilac, the turn still being spoken in its purple; the
@@ -137,7 +137,7 @@ static void start_listening(void)
     state = LISTEN;
     listen_us = esp_timer_get_time();
     last_draw_us = 0;
-    face_show(&anim, FACE_SCRIB, FACE_IDLE, 0, NULL);  // held still until AssemblyAI is up: then "tap to finish"
+    face_show_still(&anim, FACE_SCRIB, FACE_IDLE);  // held still until AssemblyAI is up: then "tap to finish"
 }
 
 static void finish(void)
@@ -147,7 +147,7 @@ static void finish(void)
     stt_finish();
     state = FINISH;
     finish_us = esp_timer_get_time();
-    face_show(&anim, FACE_SCRIB, FACE_WRITING, 300, NULL);  // "summarizing" from the tap on: the last turn, then the LLM
+    face_show(&anim, FACE_SCRIB, FACE_WRITING, NULL);  // "summarizing" from the tap on: the last turn, then the LLM
 }
 
 static void show_notes(bool ready_face)
@@ -156,7 +156,7 @@ static void show_notes(bool ready_face)
     page = 0;
     if (ready_face) {  // a moment of "ready for action" first; a tap skips it
         ready_us = esp_timer_get_time();
-        face_show(&anim, FACE_SCRIB, FACE_READY, 800, NULL);
+        face_show(&anim, FACE_SCRIB, FACE_READY, NULL);
     } else {
         ready_us = 0;
         notes_face();
@@ -227,7 +227,7 @@ static void leave(void)
     llm_cancel();
     stt_stop();
     audio_stop();
-    face_off(&anim);
+    face_leave(&anim);
     ready_us = 0;
     state = IDLE;
 }
@@ -262,7 +262,7 @@ static void event(const app_event_t *ev)
 static void tick(void)
 {
     int64_t now = esp_timer_get_time();
-    if (face_tick(&anim, now)) last_draw_us = now;  // that redraw counts: no second one in the same tick
+    face_tick(&anim, now);  // a frame step pushes only the eyes; the transcript below is untouched
     if (state == RESULT && ready_us && now - ready_us > READY_US) {
         ready_us = 0;
         notes_face();
@@ -295,7 +295,7 @@ static void tick(void)
             if (now - listen_us > CONNECT_US) { stt_stop(); state = FAIL; nothing_face("AssemblyAI didn't answer"); }
             return;
         }
-        if (anim.state != FACE_LISTENING) face_show(&anim, FACE_SCRIB, FACE_LISTENING, 1100, transcript_overlay);
+        if (anim.state != FACE_LISTENING) face_show(&anim, FACE_SCRIB, FACE_LISTENING, transcript_overlay);
         for (;;) {
             size_t n = audio_mic_read(chunk + chunk_n, CHUNK - chunk_n, 0);
             if (!n) break;

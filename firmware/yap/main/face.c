@@ -1,4 +1,4 @@
-// Keenan's character faces: pick the JPEG for (who, state, frame), draw it full screen, flip frames on a timer.
+// Keenan's character faces: find a state's frames, draw them, and play the in-betweens back and forth.
 
 #include "face.h"
 
@@ -15,63 +15,112 @@ static const char *TAG = "face";
 static const char *const WHO[] = { "blurt", "scrib" };
 static const char *const STATE[] = { "idle", "listening", "writing", "ready", "nothing" };
 
-static const face_jpg_t *find(face_who_t who, face_state_t state, int frame)
+// How each state moves: the pause on each key frame, and the time per in-between (5 of them: ~0.2 s a sweep).
+// Scrib's "summarizing" slider barely pauses: it's a loader.
+static const struct { int hold_ms, step_ms; } TIMING[] = {
+    [FACE_IDLE]      = { 1400, 45 },
+    [FACE_LISTENING] = {  600, 45 },
+    [FACE_WRITING]   = {  160, 60 },
+    [FACE_READY]     = { 1200, 45 },
+    [FACE_NOTHING]   = { 1000, 50 },
+};
+
+static const face_jpg_t *find(face_who_t who, face_state_t state, int k)
 {
-    char name[32];
-    snprintf(name, sizeof name, "%s_%s_%d", WHO[who], STATE[state], frame & 1);
+    char name[40];
+    snprintf(name, sizeof name, "%s_%s_%d", WHO[who], STATE[state], k);
     for (const face_jpg_t *f = face_jpgs; f->name; f++)
         if (!strcmp(f->name, name)) return f;
-    ESP_LOGE(TAG, "no face %s", name);
     return NULL;
 }
 
-static void draw(face_anim_t *a)
+static void timed(const char *what, int64_t t0)
 {
-    static int timed;  // the first few draws report their cost (decode + overlay + push) in the log
-    int64_t t0 = esp_timer_get_time();
-    const face_jpg_t *f = find(a->who, a->state, a->frame);
-    ui_clear();
-    if (f && !ui_face(f->data, f->len)) ESP_LOGW(TAG, "couldn't decode %s", f->name);
-    if (a->overlay) a->overlay();
-    ui_present();  // no carousel dots: they'd sit on the rim lettering
-    if (timed < 4) {
-        timed++;
-        ESP_LOGI(TAG, "FACE %s drawn in %d ms", f ? f->name : "?", (int)((esp_timer_get_time() - t0) / 1000));
+    static int n;  // the first few draws report their cost in the log
+    if (n < 8) {
+        n++;
+        ESP_LOGI(TAG, "FACE %s in %d ms", what, (int)((esp_timer_get_time() - t0) / 1000));
     }
 }
 
-void face_show(face_anim_t *a, face_who_t who, face_state_t state, int period_ms, void (*overlay)(void))
+// The whole face at the current step: base, the step's patch, the overlay; pushed in full.
+static void draw_full(face_anim_t *a)
 {
+    int64_t t0 = esp_timer_get_time();
+    ui_clear();
+    if (!a->frame[0] || !ui_face(a->frame[0]->data, a->frame[0]->len)) ESP_LOGW(TAG, "no face for this state");
+    const face_jpg_t *p = a->step > 0 ? a->frame[a->step] : NULL;
+    if (p) ui_face_patch(p->data, p->len, p->x, p->y, &a->pw, &a->ph);
+    if (a->overlay) a->overlay();
+    ui_present();  // no carousel dots: they'd sit on the rim lettering
+    timed(a->frame[0] ? a->frame[0]->name : "?", t0);
+}
+
+static void start(face_anim_t *a, face_who_t who, face_state_t state, void (*overlay)(void), bool still)
+{
+    memset(a, 0, sizeof *a);
     a->who = who;
     a->state = state;
-    a->frame = 0;
-    a->period_ms = period_ms;
     a->overlay = overlay;
+    a->still = still;
+    a->steps = 1;
+    a->frame[0] = find(who, state, 0);
+    if (!a->frame[0]) ESP_LOGE(TAG, "no face %s_%s", WHO[who], STATE[state]);
+    bool all = true;
+    for (int k = 1; k < FACE_STEPS; k++) all &= (a->frame[k] = find(who, state, k)) != NULL;
+    if (all) {  // every patch of a state shares one rectangle (the tool makes them so); its size comes on first draw
+        a->steps = FACE_STEPS;
+        a->px = a->frame[1]->x;
+        a->py = a->frame[1]->y;
+    }
+    a->dir = 1;
+    a->hold_ms = TIMING[state].hold_ms;
+    a->step_ms = TIMING[state].step_ms;
+    a->next_us = esp_timer_get_time() + (int64_t)a->hold_ms * 1000;
     a->on = true;
-    a->flipped_us = esp_timer_get_time();
-    draw(a);
+    draw_full(a);
 }
+
+void face_show(face_anim_t *a, face_who_t who, face_state_t state, void (*overlay)(void))
+{
+    start(a, who, state, overlay, false);
+}
+
+void face_show_still(face_anim_t *a, face_who_t who, face_state_t state) { start(a, who, state, NULL, true); }
 
 bool face_tick(face_anim_t *a, int64_t now_us)
 {
-    if (!a->on || a->period_ms <= 0 || now_us - a->flipped_us < (int64_t)a->period_ms * 1000) return false;
-    a->frame ^= 1;
-    a->flipped_us = now_us;
-    draw(a);
+    if (!a->on || a->still || a->steps < 2 || now_us < a->next_us) return false;
+    int64_t t0 = esp_timer_get_time();
+    a->step += a->dir;
+    if (a->step == 0) {  // back on the first key frame: the base itself
+        if (a->pw && !ui_face_restore(a->px, a->py, a->pw, a->ph)) {
+            draw_full(a);  // no cached base to copy from: draw it all
+            a->dir = 1;
+            a->next_us = now_us + (int64_t)a->hold_ms * 1000;
+            return true;
+        }
+    } else {
+        const face_jpg_t *p = a->frame[a->step];
+        ui_face_patch(p->data, p->len, p->x, p->y, &a->pw, &a->ph);
+    }
+    if (a->pw) ui_face_present(a->px, a->py, a->pw, a->ph);
+    bool at_key = a->step == 0 || a->step == a->steps - 1;
+    if (at_key) a->dir = -a->dir;
+    a->next_us = now_us + (int64_t)(at_key ? a->hold_ms : a->step_ms) * 1000;
+    timed(a->frame[a->step] ? a->frame[a->step]->name : "step", t0);
     return true;
-}
-
-void face_set_frame(face_anim_t *a, int frame)
-{
-    if (!a->on || a->frame == (frame & 1)) return;
-    a->frame = frame & 1;
-    a->flipped_us = esp_timer_get_time();
-    draw(a);
 }
 
 void face_redraw(face_anim_t *a)
 {
-    if (a->on) draw(a);
+    if (a->on) draw_full(a);
 }
 
 void face_off(face_anim_t *a) { a->on = false; }
+
+void face_leave(face_anim_t *a)
+{
+    a->on = false;
+    ui_face_forget();
+}

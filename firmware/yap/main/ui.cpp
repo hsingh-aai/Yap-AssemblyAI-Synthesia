@@ -296,51 +296,33 @@ int ui_text_page(const char *text, uint32_t color, uint32_t color_head, int y_to
     return pg + 1;
 }
 
-// One of Keenan's faces (face.c): a 466 px JPEG decoded straight into the canvas, centred on the 468 px panel.
-// JPEGDEC hands over 16-bit blocks in panel byte order, the same order as the canvas, so each block is a few memcpys.
-// Its state is ~18 KB, kept in PSRAM (internal RAM is for the echo canceller); a face decodes in roughly 30-40 ms.
-static bool ui_face_decode(const uint8_t *jpg, size_t len);
+// Keenan's faces (face.c). A face is a 466 px JPEG centred on the 468 px panel (offset FACE_O); its in-between
+// frames are small JPEG patches of just the part that moves. JPEGDEC hands over 16-bit blocks in panel byte order,
+// the canvas's own order, so drawing is row copies. Its state (~18 KB) lives in PSRAM: internal RAM is for the echo
+// canceller.
+//
+// Decoding costs: a whole face ~95 ms on the watch, a patch 5-25 ms. So decoded pixels are cached in PSRAM: the
+// face on screen (and the one before it) as whole canvases (438 KB each), and the patches of the state on screen
+// (6 slots, each as big as the largest patch it has held, up to ~200 KB): about 2 MB at worst, freed on leaving. A frame step is
+// then a copy and a push of the patch's rectangle.
+static const int FACE_O = (SIDE - 466) / 2;
+struct DecodeTarget { uint16_t *px; int stride, w, h; };
 
-static int face_block(JPEGDRAW *d)
+static int decode_block(JPEGDRAW *d)
 {
-    uint16_t *dst = (uint16_t *)cv->getBuffer();
-    const int ox = (SIDE - 466) / 2, oy = (SIDE - 466) / 2;
+    auto *t = (DecodeTarget *)d->pUser;
     for (int r = 0; r < d->iHeight; r++) {
-        int y = oy + d->y + r;
-        if (y >= SIDE) break;
+        int y = d->y + r;
+        if (y >= t->h) break;
         int n = d->iWidthUsed;
-        if (ox + d->x + n > SIDE) n = SIDE - ox - d->x;
-        if (n > 0) memcpy(dst + y * SIDE + ox + d->x, d->pPixels + r * d->iWidth, n * 2);
+        if (d->x + n > t->w) n = t->w - d->x;
+        if (n > 0) memcpy(t->px + y * t->stride + d->x, d->pPixels + r * d->iWidth, n * 2);
     }
     return 1;
 }
 
-// Decoding a face costs ~95 ms on the watch (130 ms with the push), so the last two decoded faces - the two frames
-// of the state on screen - are kept as whole canvases in PSRAM (2 x 428 KB) and a flip is a copy.
-static struct { const uint8_t *jpg; uint16_t *px; } face_cache[2];
-static int face_cache_next;
-
-bool ui_face(const uint8_t *jpg, size_t len)
-{
-    const size_t bytes = (size_t)SIDE * SIDE * 2;
-    uint16_t *canvas = (uint16_t *)cv->getBuffer();
-    for (auto &c : face_cache)
-        if (c.jpg == jpg && c.px && canvas) {
-            memcpy(canvas, c.px, bytes);
-            return true;
-        }
-    if (!ui_face_decode(jpg, len)) return false;
-    auto &c = face_cache[face_cache_next];
-    face_cache_next ^= 1;
-    if (!c.px) c.px = (uint16_t *)heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
-    if (c.px && canvas) {
-        memcpy(c.px, canvas, bytes);
-        c.jpg = jpg;
-    }
-    return true;
-}
-
-static bool ui_face_decode(const uint8_t *jpg, size_t len)
+// Decode into px (stride in pixels), clipped to w x h. Returns false if it won't decode.
+static bool face_decode(const uint8_t *jpg, size_t len, uint16_t *px, int stride, int w, int h, int *iw, int *ih)
 {
     static JPEGDEC *dec;
     if (!dec) {
@@ -348,11 +330,141 @@ static bool ui_face_decode(const uint8_t *jpg, size_t len)
         if (!mem) return false;
         dec = new (mem) JPEGDEC();
     }
-    if (!cv->getBuffer() || !dec->openRAM((uint8_t *)jpg, (int)len, face_block)) return false;
+    if (!px || !dec->openRAM((uint8_t *)jpg, (int)len, decode_block)) return false;
+    if (iw) *iw = dec->getWidth();
+    if (ih) *ih = dec->getHeight();
+    DecodeTarget t = { px, stride, w < dec->getWidth() ? w : dec->getWidth(), h < dec->getHeight() ? h : dec->getHeight() };
+    dec->setUserPointer(&t);
     dec->setPixelType(RGB565_BIG_ENDIAN);
-    bool ok = dec->getWidth() <= SIDE && dec->getHeight() <= SIDE && dec->decode(0, 0, 0) == 1;
+    bool ok = dec->decode(0, 0, 0) == 1;
     dec->close();
     return ok;
+}
+
+static struct { const uint8_t *jpg; uint16_t *px; } face_cache[2];
+static int face_cache_next;
+static const uint16_t *face_base;  // the whole face under the patches (for ui_face_restore)
+
+bool ui_face(const uint8_t *jpg, size_t len)
+{
+    const size_t bytes = (size_t)SIDE * SIDE * 2;
+    uint16_t *canvas = (uint16_t *)cv->getBuffer();
+    if (!canvas) return false;
+    for (auto &c : face_cache)
+        if (c.jpg == jpg && c.px) {
+            memcpy(canvas, c.px, bytes);
+            face_base = c.px;
+            return true;
+        }
+    if (!face_decode(jpg, len, canvas + FACE_O * SIDE + FACE_O, SIDE, 466, 466, NULL, NULL)) return false;
+    auto &c = face_cache[face_cache_next];
+    face_cache_next ^= 1;
+    if (!c.px) c.px = (uint16_t *)heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+    if (c.px) {
+        memcpy(c.px, canvas, bytes);
+        c.jpg = jpg;
+    }
+    face_base = c.px;
+    return true;
+}
+
+// A baseline JPEG's size, from its SOF0 header.
+static bool jpeg_size(const uint8_t *p, size_t len, int *w, int *h)
+{
+    for (size_t i = 2; i + 9 < len;) {
+        if (p[i] != 0xFF) return false;
+        uint8_t m = p[i + 1];
+        size_t seg = ((size_t)p[i + 2] << 8) | p[i + 3];
+        if (m == 0xC0 || m == 0xC1 || m == 0xC2) {
+            *h = (p[i + 5] << 8) | p[i + 6];
+            *w = (p[i + 7] << 8) | p[i + 8];
+            return true;
+        }
+        i += 2 + seg;
+    }
+    return false;
+}
+
+#define PATCH_CACHE 6
+static struct { const uint8_t *jpg; uint16_t *px; int w, h; size_t cap; uint32_t used; } patch_cache[PATCH_CACHE];
+static uint32_t patch_clock;
+
+bool ui_face_patch(const uint8_t *jpg, size_t len, int x, int y, int *w_out, int *h_out)
+{
+    uint16_t *canvas = (uint16_t *)cv->getBuffer();
+    if (!canvas) return false;
+    int slot = -1;
+    for (int i = 0; i < PATCH_CACHE; i++)
+        if (patch_cache[i].jpg == jpg && patch_cache[i].px) { slot = i; break; }
+    if (slot < 0) {  // decode into the least recently used slot
+        slot = 0;
+        for (int i = 1; i < PATCH_CACHE; i++)
+            if (patch_cache[i].used < patch_cache[slot].used) slot = i;
+        auto &c = patch_cache[slot];
+        c.jpg = NULL;
+        int iw = 0, ih = 0;
+        if (!jpeg_size(jpg, len, &iw, &ih) || iw > 466 || ih > 466) return false;
+        size_t need = (size_t)iw * ih * 2;
+        if (c.cap < need) {  // slots grow to the biggest patch they've held (the largest is ~200 KB)
+            heap_caps_free(c.px);
+            c.px = (uint16_t *)heap_caps_malloc(need, MALLOC_CAP_SPIRAM);
+            c.cap = c.px ? need : 0;
+            if (!c.px) return false;
+        }
+        if (!face_decode(jpg, len, c.px, iw, iw, ih, NULL, NULL)) return false;
+        c.jpg = jpg; c.w = iw; c.h = ih;
+    }
+    auto &c = patch_cache[slot];
+    c.used = ++patch_clock;
+    for (int r = 0; r < c.h && y + r < 466; r++) {
+        int n = c.w;
+        if (x + n > 466) n = 466 - x;
+        if (n <= 0 || x < 0 || y < 0) break;
+        memcpy(canvas + (FACE_O + y + r) * SIDE + FACE_O + x, c.px + r * c.w, n * 2);
+    }
+    if (w_out) *w_out = c.w;
+    if (h_out) *h_out = c.h;
+    return true;
+}
+
+bool ui_face_restore(int x, int y, int w, int h)
+{
+    uint16_t *canvas = (uint16_t *)cv->getBuffer();
+    if (!canvas || !face_base) return false;  // no cached base (PSRAM was short): the caller redraws in full
+    if (x < 0 || y < 0) return false;
+    for (int r = 0; r < h && y + r < 466; r++) {
+        int n = w;
+        if (x + n > 466) n = 466 - x;
+        if (n <= 0) break;
+        size_t at = (size_t)(FACE_O + y + r) * SIDE + FACE_O + x;
+        memcpy(canvas + at, face_base + at, n * 2);
+    }
+    return true;
+}
+
+void ui_face_present(int x, int y, int w, int h) { ui_present_rect(FACE_O + x, FACE_O + y, w, h); }
+
+void ui_face_bars(const float *h_fig, int n, float x0_fig, float pitch_fig, float w_fig, float cy_fig, uint32_t color,
+                  int rx, int ry, int rw, int rh)
+{
+    const float k = 466.0f / 122.0f;
+    if (!ui_face_restore(rx, ry, rw, rh)) return;
+    const int w = (int)lroundf(w_fig * k);
+    for (int i = 0; i < n; i++) {
+        int h = (int)lroundf(h_fig[i] * k);
+        if (h < w) h = w;
+        int x = FACE_O + (int)lroundf((x0_fig + i * pitch_fig - w_fig / 2) * k);  // x0 is the first bar's centre
+        int y = FACE_O + (int)lroundf(cy_fig * k) - h / 2;
+        cv->fillRoundRect(x, y, w, h, w / 2, color);
+    }
+    ui_face_present(rx, ry, rw, rh);
+}
+
+void ui_face_forget(void)
+{
+    for (auto &c : patch_cache) { heap_caps_free(c.px); c = {}; }
+    for (auto &c : face_cache) { heap_caps_free(c.px); c = {}; }
+    face_base = NULL;
 }
 
 void ui_mode_dots(int index, int count)

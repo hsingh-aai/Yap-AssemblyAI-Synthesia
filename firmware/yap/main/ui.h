@@ -52,8 +52,21 @@ int ui_text_page(const char *text, uint32_t color, uint32_t color_head, int y_to
 /// The carousel footer: "blue: next" and one dot per mode.
 void ui_mode_dots(int index, int count);
 
-/// Decode a 466 px face JPEG (face.c) into the canvas, centred. False if it won't decode.
+/// Keenan's faces (face.c). Coordinates are in face pixels (0..465; the face sits centred on the 468 px panel).
+/// Draw a whole 466 px face JPEG into the canvas; it becomes the base that ui_face_restore() copies from.
 bool ui_face(const uint8_t *jpg, size_t len);
+/// Draw a patch JPEG (an in-between frame's moving part) at x,y. Returns its size.
+bool ui_face_patch(const uint8_t *jpg, size_t len, int x, int y, int *w, int *h);
+/// Put the base face back over a rectangle (undo a patch or live drawing). False if there is no cached base.
+bool ui_face_restore(int x, int y, int w, int h);
+/// Push a rectangle of the face to the screen.
+void ui_face_present(int x, int y, int w, int h);
+/// Live bars (Blurt's waveform), in Figma units (122 px face): n bars of height h_fig[i], the first centred at
+/// x0_fig, pitch_fig apart, w_fig wide, centred on cy_fig. Restores and pushes the rectangle rx,ry,rw,rh (face px).
+void ui_face_bars(const float *h_fig, int n, float x0_fig, float pitch_fig, float w_fig, float cy_fig, uint32_t color,
+                  int rx, int ry, int rw, int rh);
+/// Free the decoded faces (up to ~2 MB of PSRAM) when no face mode is on screen.
+void ui_face_forget(void);
 
 /// Push the canvas to the screen.
 void ui_present(void);
