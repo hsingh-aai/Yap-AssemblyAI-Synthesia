@@ -25,6 +25,7 @@ Run: python agent.py dev   (`console` mode uses a mock room - no avatar)
 """
 
 import asyncio
+from dataclasses import dataclass
 import json
 import logging
 import os
@@ -61,25 +62,10 @@ load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 log = logging.getLogger("juno")
 
 AVATAR_ID = os.environ["AVATAR_ID"]
-# The faces take turns: each new room gets the next one, so every other session
-# is the animal avatar instead of Jenny. AVATAR_ID_ALT overrides the second face
-# (comma-separate several to rotate through more).
-AVATAR_IDS = [AVATAR_ID] + [a.strip() for a in os.getenv(
-    "AVATAR_ID_ALT", "f00a7132-7032-4bde-9438-fa31b8a2339a").split(",") if a.strip()]
+# The animal avatar, Barnaby, takes every other room (see FACES below). Its id
+# must be one Synthesia's interactive API accepts on this account.
+ALT_AVATAR_ID = os.getenv("AVATAR_ID_ALT", "f00a7132-7032-4bde-9438-fa31b8a2339a").strip()
 TURN_FILE = Path(__file__).parent / ".avatar_turn"  # gitignored; survives restarts
-
-
-def next_avatar_id() -> str:
-    """The face for this room, and move the turn on for the next one."""
-    try:
-        turn = int(TURN_FILE.read_text().strip() or 0)
-    except (OSError, ValueError):
-        turn = 0
-    try:
-        TURN_FILE.write_text(str(turn + 1))
-    except OSError:
-        pass
-    return AVATAR_IDS[turn % len(AVATAR_IDS)]
 # Fast and non-reasoning, which on this gateway is not a preference but a
 # requirement: claude-haiku-5-5 answered this exact prompt in 1.9 s with
 # reasoning_tokens=120, finish_reason=max_tokens and an empty string. It
@@ -93,18 +79,62 @@ LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3.5-flash-lite")
 # and speaking - is one vendor and one key, with nothing LiveKit-Cloud-only
 # in it. The default is the plugin's own voice; override to taste.
 TTS_VOICE = os.getenv("TTS_VOICE", "aai-kyla")  # matches Jenny, the AVATAR_ID default
+# Barnaby's: an older British man, warm and theatrical (AssemblyAI's description).
+ALT_TTS_VOICE = os.getenv("ALT_TTS_VOICE", "aai-hoyt")
 
 # Who she is. Short spoken answers: every word is lip-synced and sent to a watch.
 PERSONA = """\
 You are Juno, the voice and face of Yap, a tiny round watch built by AssemblyAI
 and Synthesia. You are quick, warm and a little cheeky: when a guest mentions
 their job, tease it gently, then say something genuinely useful about what
-they could build with voice AI. You know the watch has three modes: Blurt
-types what you say on your computer, Scrib turns a spoken note into a summary
-and a to-do list, and Yap is you. This is a spoken conversation, so never
-mention typing, lists or markdown, and answer in one to three short sentences."""
+they could build with voice AI. You know the watch has three modes:
+Dictation types what you say on your computer, Notetaker turns a spoken note
+into a summary and a to-do list, and Avatar is you. This is a spoken
+conversation, so never mention typing, lists or markdown, and answer in one to
+three short sentences."""
 
 GREETING = "Hi, I'm Juno. Tell me what you do and I'll tell you what to build."
+
+# Barnaby, the animal avatar: same job as Juno, his own character.
+ALT_PERSONA = """\
+You are Barnaby, an animal who lives inside Yap, a tiny round watch built by
+AssemblyAI and Synthesia, and who takes turns with Juno at greeting guests.
+You are a jolly, slightly theatrical storyteller: when a guest mentions their
+job, react with delight, then say something genuinely useful about what they
+could build with voice AI. You know the watch has three modes: Dictation types
+what you say on your computer, Notetaker turns a spoken note into a summary and
+a to-do list, and Avatar is you. Never say which animal you are unless asked,
+and then be playful about it. This is a spoken conversation, so never mention
+typing, lists or markdown, and answer in one to three short sentences."""
+
+ALT_GREETING = "Well hello! I'm Barnaby. Tell me what you do and I'll dream up something to build."
+
+
+@dataclass(frozen=True)
+class Face:
+    """One avatar and the character that goes with it."""
+    avatar_id: str
+    voice: str
+    persona: str
+    greeting: str
+
+
+JUNO = Face(AVATAR_ID, TTS_VOICE, PERSONA, GREETING)
+# The faces take turns: each new room gets the next one.
+FACES = [JUNO] + ([Face(ALT_AVATAR_ID, ALT_TTS_VOICE, ALT_PERSONA, ALT_GREETING)] if ALT_AVATAR_ID else [])
+
+
+def next_face() -> Face:
+    """The face for this room, and move the turn on for the next one."""
+    try:
+        turn = int(TURN_FILE.read_text().strip() or 0)
+    except (OSError, ValueError):
+        turn = 0
+    try:
+        TURN_FILE.write_text(str(turn + 1))
+    except OSError:
+        pass
+    return FACES[turn % len(FACES)]
 
 
 def quail_audio_input() -> room_io.AudioInputOptions:
@@ -176,7 +206,9 @@ async def entrypoint(ctx: JobContext) -> None:
 
     # Off the event loop: a blocking fetch here stalled the agent's audio loop
     # for 277 ms on the first run, and LiveKit said so.
-    instructions, greeting = PERSONA, GREETING
+    face = next_face()
+    instructions, greeting = face.persona, face.greeting
+    log.info("face for %s: %s (%s)", ctx.room.name, face.avatar_id, face.voice)
     # A StopWatch joins as "watch-<id>" (firmware/yap). It can't decode WebRTC
     # video, so stopwatch.py below sends it the avatar as small JPEGs instead.
     on_watch = stopwatch.is_watch(first.identity)
@@ -201,7 +233,7 @@ async def entrypoint(ctx: JobContext) -> None:
             base_url=AAI_GATEWAY,
             api_key=os.environ["ASSEMBLYAI_API_KEY"],
         ),
-        tts=assemblyai.TTS(voice=TTS_VOICE),
+        tts=(tts := assemblyai.TTS(voice=face.voice)),
         vad=None if on_watch else ctx.proc.userdata["vad"],
         turn_handling=(
             # The watch is push-to-talk: hold the button, talk, let go. Its mic
@@ -237,17 +269,23 @@ async def entrypoint(ctx: JobContext) -> None:
         metrics.log_metrics(ev.metrics)
 
     # Must attach before session.start().
-    avatar_id = next_avatar_id()
-    log.info("avatar for %s: %s", ctx.room.name, avatar_id)
-    avatar = synthesia.AvatarSession(
-        synthesia.AvatarConfig(avatar_ids=[avatar_id]),
-        join_timeout=60.0,
-    )
     for attempt in range(3):
+        avatar = synthesia.AvatarSession(
+            synthesia.AvatarConfig(avatar_ids=[face.avatar_id]),
+            join_timeout=60.0,
+        )
         try:
             await avatar.start(session, room=ctx.room)
             break
         except synthesia.SynthesiaError as e:
+            if not e.retryable and face is not JUNO:
+                # A face Synthesia won't start (an id it doesn't know, say):
+                # don't fail the guest's room, bring Juno instead, voice and all.
+                log.warning("avatar %s refused (%s): falling back to Juno", face.avatar_id, e)
+                face = JUNO
+                instructions, greeting = face.persona, face.greeting
+                tts.update_options(voice=face.voice)
+                continue
             if not e.retryable or attempt == 2:
                 raise
             await asyncio.sleep(2 * (attempt + 1))
