@@ -9,7 +9,8 @@
 //   FINISH/THINK "summarizing" (the slider runs)   RESULT "ready for action"   nothing heard: "do not hear that"
 // Only setup problems (no key, mic busy) and the notes themselves are text.
 // If the summary fails (no network, key not allowed, timeout) it shows what you said instead, so nothing is lost.
-// The prompt is ours (not Pocket Voice's). The result also goes over USB as one "[notes] ..." line.
+// The prompt is ours (not Pocket Voice's). The result also goes over USB as one "[notes] ..." line, and to the
+// dashboard on Vercel (notes_sync.h) when the watch has its URL and token.
 
 #include <math.h>
 #include <stdio.h>
@@ -22,6 +23,7 @@
 #include "audio.h"
 #include "face.h"
 #include "llm.h"
+#include "notes_sync.h"
 #include "stt.h"
 #include "ui.h"
 
@@ -154,6 +156,7 @@ static void finish(void)
 
 static void show_notes(bool ready_face)
 {
+    notes_sync_save(notes, fin, ready_face);  // to the dashboard, in the background (ready_face: it's a real summary)
     state = RESULT;
     page = 0;
     if (ready_face) {  // a moment of "ready for action" first; a tap skips it

@@ -37,7 +37,7 @@ endif()
 # New screens (mode_*.c, ui_*.cpp, ...) are picked up by the glob; a new hardware/network file goes on this list
 # and gets a stand-in in sim/src.
 file(GLOB FW_SRCS CONFIGURE_DEPENDS ${FW_DIR}/*.c ${FW_DIR}/*.cpp)
-set(FW_FAKED board.c media.c audio.c input.c wifi.c stt.c llm.c)
+set(FW_FAKED board.c media.c audio.c input.c wifi.c stt.c llm.c notes_sync.c)
 foreach(f ${FW_FAKED})
   list(REMOVE_ITEM FW_SRCS ${FW_DIR}/${f})
 endforeach()

@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/", "destination": "/api/dashboard" },
+    { "source": "/n/:id", "destination": "/api/dashboard?id=:id" }
+  ]
+}

@@ -6,7 +6,7 @@
 
 Reads WIFI_SSID, WIFI_PASSWORD (and up to four more saved networks, WIFI_SSID_2/WIFI_PASSWORD_2 ...), LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET from avatar/.env. It mints a room
 token on this Mac (the API secret never leaves it), with the agent dispatched into the room, builds an NVS image
-(namespace "watch": ssid, pass, url, room passes tok0..tokN-1; with --aai also namespace "aai": the AssemblyAI key) and
+(namespace "watch": ssid, pass, url, room passes tok0..tokN-1; with --aai also namespace "aai": the AssemblyAI key; with NOTES_URL and NOTES_TOKEN in .env, namespace "notes": the dashboard) and
 flashes ONLY the NVS partition (0x9000, 24 KB). It replaces everything there, including a network picked on the watch. Nothing is printed;
 the temporary CSV/BIN live in a private temp dir and are deleted straight away.
 
@@ -144,6 +144,10 @@ def main() -> int:
             rows += ["aai,namespace,,", f"key,data,string,{csv_value(env['ASSEMBLYAI_API_KEY'])}"]
             if env.get("AAI_LLM_MODEL"):  # Notetaker's LLM Gateway model, if the key can use one other than the default
                 rows.append(f"llm,data,string,{csv_value(env['AAI_LLM_MODEL'])}")
+        notes_dash = bool((env.get("NOTES_URL") or "").strip() and (env.get("NOTES_TOKEN") or "").strip())
+        if notes_dash:  # Notetaker saves each note to the dashboard (notes-web on Vercel)
+            rows += ["notes,namespace,,", f"url,data,string,{csv_value(env['NOTES_URL'].strip())}",
+                     f"tok,data,string,{csv_value(env['NOTES_TOKEN'].strip())}"]
         fd = os.open(csv_path, os.O_WRONLY | os.O_CREAT, 0o600)
         with os.fdopen(fd, "w") as f:
             f.write("\n".join(rows) + "\n")
@@ -164,7 +168,7 @@ def main() -> int:
     extra = [env[f"WIFI_SSID_{i}"] for i in range(2, 6) if env.get(f"WIFI_SSID_{i}")]
     print(f"Saved networks: {', '.join([env['WIFI_SSID'], *extra])} (passwords not shown)")
     print(f"Wrote Wi-Fi + room settings (not shown) to {port}: {len(tokens)} room passes ({rooms[0]} ... -{len(tokens) - 1}), identity watch-{device}, "
-          f"agent '{args.agent_name}' ({args.turn_mode}), passes valid {args.hours:g} h, lip-sync delay {args.av_ms} ms, frames {args.frame_px} px at {args.fps} fps, quality {args.quality}{', reliable channel' if args.reliable else ''}, shown at {args.view_px} px{', AssemblyAI key' if args.aai else ''}.")
+          f"agent '{args.agent_name}' ({args.turn_mode}), passes valid {args.hours:g} h, lip-sync delay {args.av_ms} ms, frames {args.frame_px} px at {args.fps} fps, quality {args.quality}{', reliable channel' if args.reliable else ''}, shown at {args.view_px} px{', AssemblyAI key' if args.aai else ''}{', notes dashboard' if notes_dash else ''}.")
     return 0
 
 

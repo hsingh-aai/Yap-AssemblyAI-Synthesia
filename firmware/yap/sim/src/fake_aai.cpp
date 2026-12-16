@@ -14,6 +14,7 @@
 #include "nvs.h"
 
 #include "llm.h"
+#include "notes_sync.h"
 #include "stt.h"
 
 #include "script.h"
@@ -253,4 +254,12 @@ void llm_cancel(void)
 {
     std::lock_guard<std::mutex> lk(llm_mtx);
     llm.busy = false;
+}
+
+// The dashboard upload: the sim has no network, so it only logs what the watch would send.
+void notes_sync_save(const char *notes, const char *transcript, bool summarized)
+{
+    ESP_LOGI("notes_sync", "NOTES (sim) would save %s note: %u chars of notes, %u of transcript",
+             summarized ? "a summarized" : "an unsummarized", (unsigned)strlen(notes ? notes : ""),
+             (unsigned)strlen(transcript ? transcript : ""));
 }

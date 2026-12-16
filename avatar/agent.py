@@ -64,7 +64,7 @@ log = logging.getLogger("juno")
 AVATAR_ID = os.environ["AVATAR_ID"]
 # The animal avatar, Barnaby, takes every other room (see FACES below). Its id
 # must be one Synthesia's interactive API accepts on this account.
-ALT_AVATAR_ID = os.getenv("AVATAR_ID_ALT", "f00a7132-7032-4bde-9438-fa31b8a2339a").strip()
+ALT_AVATAR_ID = os.getenv("AVATAR_ID_ALT", "251d90bb-eaea-41d5-ad0a-fd547adeb89c").strip()
 TURN_FILE = Path(__file__).parent / ".avatar_turn"  # gitignored; survives restarts
 # Fast and non-reasoning, which on this gateway is not a preference but a
 # requirement: claude-haiku-5-5 answered this exact prompt in 1.9 s with
