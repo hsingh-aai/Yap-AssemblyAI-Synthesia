@@ -327,6 +327,11 @@ def main() -> None:
     ap.add_argument("--png", type=Path, help="also save every frame as a PNG here (for checking)")
     args = ap.parse_args()
     code = args.design_context.read_text()
+    # Newer Figma MCP output declares one prefix and builds each URL from it (`${assetPathPrefix}/abc.svg`):
+    # spell those out, so both forms read the same below.
+    prefix = re.search(r'const assetPathPrefix = "(https://[^"]+)"', code)
+    if prefix:
+        code = re.sub(r"`\$\{assetPathPrefix\}([^`]*)`", lambda m: f'"{prefix.group(1)}{m.group(1)}"', code)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         ASSETS = tmp / "assets"

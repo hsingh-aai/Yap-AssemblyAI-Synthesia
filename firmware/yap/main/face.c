@@ -47,8 +47,10 @@ static void timed(const char *what, int64_t t0)
 static void draw_full(face_anim_t *a)
 {
     int64_t t0 = esp_timer_get_time();
-    ui_clear();
-    if (!a->frame[0] || !ui_face(a->frame[0]->data, a->frame[0]->len)) ESP_LOGW(TAG, "no face for this state");
+    if (!a->frame[0] || !ui_face(a->frame[0]->data, a->frame[0]->len)) {  // the face covers the canvas; else clear
+        ui_clear();
+        ESP_LOGW(TAG, "no face for this state");
+    }
     const face_jpg_t *p = a->step > 0 ? a->frame[a->step] : NULL;
     if (p) ui_face_patch(p->data, p->len, p->x, p->y, &a->pw, &a->ph);
     if (a->overlay) a->overlay();

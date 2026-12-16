@@ -64,7 +64,7 @@ static void splash(const char *status)
     ui_clear();
     ui_caption("STOPWATCH");
     ui_title("Starting", UI_PAPER);
-    ui_status(status, UI_MUTED);
+    ui_status(status, UI_N300);
     ui_present();
 }
 

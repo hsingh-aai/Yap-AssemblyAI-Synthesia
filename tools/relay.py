@@ -12,6 +12,10 @@ auto-reset. So assert DTR and RTS by hand, then just read.
     ./tools/relay.py --type          # paste it into whatever app is in front
     ./tools/relay.py --send          # hand it to Blurt, which inserts it
 
+It finds the watch on USB by itself (the port name changes between plug-ins:
+usbmodem101, usbmodem1101, ...) and waits through unplugging: plug the watch
+back in and it carries on. --port pins one port instead.
+
 --type needs Accessibility permission for the program running this script
 (System Settings > Privacy & Security > Accessibility). Without it the paste
 silently does nothing, which is how macOS reports a missing grant.
@@ -22,7 +26,9 @@ switch on in Blurt's Settings > Advanced > Local insertion, copy the token, and
 pass it as --token or in BLURT_INSERT_TOKEN.
 """
 import argparse
+import errno
 import fcntl
+import glob
 import os
 import pathlib
 import socket
@@ -207,7 +213,9 @@ def deliver(text, mode):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--port", default="/dev/cu.usbmodem1101")
+    ap.add_argument("--port", default=None,
+                    help="the watch's serial port (default: the first "
+                         "/dev/cu.usbmodem*, found again after a replug)")
     ap.add_argument("--only", default=None,
                     help="only print lines containing this substring")
     ap.add_argument("--copy", action="store_true",
@@ -246,60 +254,92 @@ def main():
                      "running.")
         sender = BlurtInsert(sock_path, args.token)
 
-    try:
-        fd = open_port(args.port)
-    except OSError as e:
-        sys.exit(f"cannot open {args.port}: {e}")
-
     note = {"print": "",
             "copy": " - copying transcripts",
             "type": " - pasting transcripts into the front app",
             "send": " - handing transcripts to Blurt"}[mode]
-    print(f"# relay on {args.port}{note} (ctrl-c to stop)", file=sys.stderr)
-
-    buf = b""
     try:
         while True:
+            port = wait_for_port(args.port)
             try:
-                chunk = os.read(fd, 512)
-            except BlockingIOError:
-                chunk = b""
-            if not chunk:
-                time.sleep(0.01)
+                fd = open_port(port)
+            except OSError:          # still enumerating, or busy: try again
+                time.sleep(0.5)
                 continue
-            buf += chunk
-            while b"\n" in buf:
-                line, buf = buf.split(b"\n", 1)
-                text = line.decode("utf-8", "replace").rstrip("\r")
-
-                if text.startswith(MARKER):
-                    escaped = text[len(MARKER):]
-                    if mode == "send":
-                        try:
-                            reply = sender.send(escaped)
-                        except ConnectionError as e:
-                            sys.exit(f"# {e}")
-                        # COPIED is not a failure: nothing editable had focus,
-                        # so Blurt put it on the clipboard instead.
-                        flag = {"OK": "", "COPIED": "  [clipboard]"}.get(
-                            reply, f"  [{reply or 'no reply'}]")
-                        print(unescape(escaped) + flag, flush=True)
-                    else:
-                        said = unescape(escaped)
-                        deliver(said, mode)
-                        print(said, flush=True)
-                    continue
-
-                if args.only and args.only not in text:
-                    continue
-                print(text, flush=True)
+            print(f"# relay on {port}{note} (ctrl-c to stop)",
+                  file=sys.stderr, flush=True)
+            try:
+                pump(fd, mode, sender, args.only)
+            finally:
+                os.close(fd)
+            print("# the watch went away - waiting for it to come back",
+                  file=sys.stderr, flush=True)
     except KeyboardInterrupt:
         pass
     finally:
         if sender is not None:
             sender.close()
-        os.close(fd)
 
+
+def wait_for_port(wanted):
+    """The watch's port: `wanted` if given, else the first USB modem. Waits."""
+    said = False
+    while True:
+        if wanted:
+            if os.path.exists(wanted):
+                return wanted
+        else:
+            ports = sorted(glob.glob("/dev/cu.usbmodem*"))
+            if ports:
+                return ports[0]
+        if not said:
+            print("# waiting for the watch on USB ...", file=sys.stderr,
+                  flush=True)
+            said = True
+        time.sleep(0.5)
+
+
+def pump(fd, mode, sender, only):
+    """Relay lines until the device goes away (unplugged or reset)."""
+    buf = b""
+    while True:
+        try:
+            chunk = os.read(fd, 512)
+        except BlockingIOError:
+            chunk = b""
+        except OSError as e:
+            if e.errno in (errno.ENXIO, errno.EIO, errno.ENODEV, errno.EBADF):
+                return
+            raise
+        if not chunk:
+            time.sleep(0.01)
+            continue
+        buf += chunk
+        while b"\n" in buf:
+            line, buf = buf.split(b"\n", 1)
+            text = line.decode("utf-8", "replace").rstrip("\r")
+
+            if text.startswith(MARKER):
+                escaped = text[len(MARKER):]
+                if mode == "send":
+                    try:
+                        reply = sender.send(escaped)
+                    except ConnectionError as e:
+                        sys.exit(f"# {e}")
+                    # COPIED is not a failure: nothing editable had focus,
+                    # so Blurt put it on the clipboard instead.
+                    flag = {"OK": "", "COPIED": "  [clipboard]"}.get(
+                        reply, f"  [{reply or 'no reply'}]")
+                    print(unescape(escaped) + flag, flush=True)
+                else:
+                    said = unescape(escaped)
+                    deliver(said, mode)
+                    print(said, flush=True)
+                continue
+
+            if only and only not in text:
+                continue
+            print(text, flush=True)
 
 if __name__ == "__main__":
     main()

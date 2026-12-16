@@ -80,7 +80,7 @@ static int page, pages;
 static void face(const char *title, const char *status, uint32_t status_color, const char *hint, uint32_t hint_color)
 {
     face_off(&anim);
-    ui_clear();
+    ui_clear_tint(UI_SCRIB);
     ui_caption("SCRIB");
     ui_title(title, UI_PAPER);
     if (status) ui_status(status, status_color);
@@ -112,7 +112,7 @@ static void notes_face(void)
 {
     char hint[40];
     face_off(&anim);
-    ui_clear();
+    ui_clear_tint(UI_SCRIB);
     ui_caption("SCRIB");
     pages = ui_text_page(notes, SCRIB_TEXT, SCRIB_ACCENT, TEXT_TOP, TEXT_BOTTOM, page);
     if (pages > 1 && page < pages - 1) snprintf(hint, sizeof hint, "tap for more  %d/%d", page + 1, pages);

@@ -18,19 +18,26 @@
 
 static enum { IDLE, LIVE } state = IDLE;
 
+// Keenan's Avatar screen (Figma 1621:337): the invitation in two lines, a waveform, how to talk.
 static void draw_idle(void)
 {
     ui_clear();
     ui_caption("AVATAR");
     if (!example_configured()) {
-        ui_title("Not set up", UI_ERROR);
-        ui_status("run setup on the Mac", UI_MUTED);
-        ui_hint("", UI_ACCENT);
-    } else {
-        ui_title("Talk to the avatar", UI_PAPER);
-        ui_status("hold yellow to talk", UI_MUTED);
-        ui_hint("tap to start", UI_ACCENT);
+        ui_title("Not set up", UI_PAPER);
+        ui_status("run setup on the Mac", UI_N300);
+        app_present();
+        return;
     }
+    ui_draw_text(UF_SERIF_48, "Talk to the", ui_cx(), ui_fig(75.5f), UI_PAPER, UI_CENTER, 0);
+    ui_draw_text(UF_SERIF_48, "avatar", ui_cx(), ui_fig(102.5f), UI_PAPER, UI_CENTER, 0);
+    static const uint8_t bars[15] = { 4, 7, 11, 16, 9, 6, 13, 19, 12, 7, 15, 10, 5, 8, 4 };
+    for (int i = 0; i < 15; i++) {
+        const float x = 86 + 5 * i, h = bars[i];
+        ui_fill_rrect(ui_fig(x), ui_fig(137.5f - h / 2), ui_figs(2), ui_figs(h), 2, i % 2 ? UI_N300 : UI_N100);
+    }
+    ui_draw_text(UF_MONO_17, "hold yellow to talk", ui_cx(), ui_fig(164.4f), UI_N300, UI_CENTER, 0);
+    ui_hint("TAP TO START", UI_MUTED);
     app_present();
 }
 
@@ -62,7 +69,7 @@ static void leave(void)
     board_set_speaker_amp(false);  // no hiss from the idle codec in the other modes
     video_set_active(0);
     state = IDLE;
-    ui_log("AVATAR leave ms=%d", (int)((esp_timer_get_time() - t0) / 1000));
+    ui_log("avatar leave %d ms", (int)((esp_timer_get_time() - t0) / 1000));
 }
 
 static void event(const app_event_t *ev)

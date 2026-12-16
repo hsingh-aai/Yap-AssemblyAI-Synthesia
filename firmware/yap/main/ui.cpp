@@ -16,6 +16,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
+#include "keenan_fonts.h"
 #include "video.h"
 #include "video_lcd.hpp"
 // M5GFX (via video_lcd.hpp) before JPEGDEC: see video.cpp.
@@ -47,29 +48,133 @@ static float chord_half(int dy, int margin)
 }
 
 float ui_chord_half(int dy, int margin) { return chord_half(dy, margin); }
+
+// Text keeps this far in from the glass edge: clear of the ring (its inner edge is 15 px in) with room to breathe.
+static const int TEXT_MARGIN = 32;
 M5Canvas *ui_canvas(void) { return cv; }
 
-// Scale (<= cap) at which text fits the chord at dy. Leaves text size at the result.
-static float fit_scale(const char *s, int dy, float cap)
+// Keenan's typefaces (tools/keenan_fonts.py), loaded on first use: M5GFX reads the glyphs straight from flash.
+static const uint8_t *const KFONT_DATA[UF_COUNT] = {
+    kf_serif_md_17, kf_serif_md_25, kf_serif_md_36, kf_serif_md_48, kf_serif_md_53, kf_serif_bk_65,
+    kf_mono_md_12, kf_mono_md_13, kf_mono_md_15, kf_mono_md_17, kf_mono_md_21,
+};
+static const size_t KFONT_LEN[UF_COUNT] = {
+    sizeof kf_serif_md_17, sizeof kf_serif_md_25, sizeof kf_serif_md_36, sizeof kf_serif_md_48, sizeof kf_serif_md_53,
+    sizeof kf_serif_bk_65, sizeof kf_mono_md_12, sizeof kf_mono_md_13, sizeof kf_mono_md_15, sizeof kf_mono_md_17,
+    sizeof kf_mono_md_21,
+};
+
+static const lgfx::IFont *kfont(ui_font_t f)
 {
-    cv->setTextSize(1.0f);
-    int w = cv->textWidth(s);
-    float avail = 2.0f * chord_half(dy, 18);
-    float k = (w > 0 && avail > 0) ? avail / w : cap;
-    if (k > cap) k = cap;
-    if (k < 0.45f) k = 0.45f;
-    cv->setTextSize(k);
-    return k;
+    static lgfx::VLWfont *loaded[UF_COUNT];
+    if ((unsigned)f >= UF_COUNT) f = UF_MONO_17;
+    if (!loaded[f]) {
+        auto *data = new lgfx::PointerWrapper(KFONT_DATA[f], KFONT_LEN[f]);
+        auto *font = new lgfx::VLWfont();
+        if (!font->loadFont(data)) {
+            ESP_LOGE(TAG, "font %d didn't load", (int)f);
+            delete font;
+            delete data;
+            return &fonts::FreeSans9pt7b;
+        }
+        loaded[f] = font;
+    }
+    return loaded[f];
 }
 
-static void line_at(const char *s, int dy, const lgfx::IFont *font, uint32_t color, float cap)
+const lgfx::IFont *ui_font_ptr(ui_font_t f) { return kfont(f); }
+
+int ui_fig(float v) { return (int)lroundf(1.0f + v * 466.0f / 244.0f); }
+int ui_figs(float v) { return (int)lroundf(v * 466.0f / 244.0f); }
+
+int ui_text_width(ui_font_t font, const char *s, float tracking)
 {
-    cv->setFont(font);
-    cv->setTextDatum(middle_center);
-    cv->setTextColor(color);
-    fit_scale(s ? s : "", dy, cap);
-    cv->drawString(s ? s : "", ui_cx(), ui_cy() + dy);
+    if (!s || !*s) return 0;
+    cv->setFont(kfont(font));
     cv->setTextSize(1.0f);
+    if (tracking == 0) return cv->textWidth(s);
+    float w = 0;
+    char ch[2] = { 0, 0 };
+    for (const char *p = s; *p; p++) {
+        ch[0] = *p;
+        w += cv->textWidth(ch) + (p[1] ? tracking : 0);
+    }
+    return (int)lroundf(w);
+}
+
+int ui_draw_text(ui_font_t font, const char *s, int x, int y, uint32_t color, ui_align_t align, float tracking)
+{
+    if (!s || !*s) return 0;
+    const int w = ui_text_width(font, s, tracking);  // also sets the font
+    cv->setTextColor(color);
+    if (tracking == 0) {
+        cv->setTextDatum(align == UI_LEFT ? middle_left : align == UI_RIGHT ? middle_right : middle_center);
+        cv->drawString(s, x, y);
+    } else {
+        float cx = align == UI_LEFT ? x : align == UI_RIGHT ? x - w : x - w / 2.0f;
+        char ch[2] = { 0, 0 };
+        cv->setTextDatum(middle_left);
+        for (const char *p = s; *p; p++) {
+            ch[0] = *p;
+            cv->drawString(ch, (int)lroundf(cx), y);
+            cx += cv->textWidth(ch) + tracking;
+        }
+    }
+    cv->setTextDatum(middle_center);
+    return w;
+}
+
+int ui_wrap2(ui_font_t font, const char *s, int max_w, char *l1, char *l2, size_t len)
+{
+    l1[0] = l2[0] = 0;
+    if (!s || !*s) return 0;
+    strlcpy(l1, s, len);
+    if (ui_text_width(font, s, 0) <= max_w) return 1;
+    // Try every break; keep the one whose wider line is narrowest (preferring real breaks over cutting a word).
+    const int n = (int)strlen(s);
+    int best = -1, best_w = 1 << 30;
+    bool best_real = false;
+    char a[64], b[64];
+    for (int i = 1; i < n && i < (int)sizeof a; i++) {
+        const bool space = s[i] == ' ', after = s[i - 1] == '-' || s[i - 1] == '_';
+        const bool real = space || after;
+        if (best_real && !real) continue;
+        memcpy(a, s, i);
+        a[i] = 0;
+        strlcpy(b, s + i + (space ? 1 : 0), sizeof b);
+        const int wa = ui_text_width(font, a, 0), wb = ui_text_width(font, b, 0), w = wa > wb ? wa : wb;
+        if ((real && !best_real) || w < best_w) { best = i; best_w = w; best_real = real; }
+    }
+    if (best < 0) return 1;
+    const size_t cut = (size_t)best < len - 1 ? (size_t)best : len - 1;
+    memcpy(l1, s, cut);
+    l1[cut] = 0;
+    strlcpy(l2, s + best + (s[best] == ' ' ? 1 : 0), len);
+    return 2;
+}
+
+void ui_fill_circle(int x, int y, int r, uint32_t color) { cv->fillSmoothCircle(x, y, r, color); }
+void ui_fill_rrect(int x, int y, int w, int h, int r, uint32_t color) { cv->fillSmoothRoundRect(x, y, w, h, r, color); }
+void ui_outline_rrect(int x, int y, int w, int h, int r, int stroke, uint32_t edge, uint32_t fill)
+{
+    cv->fillSmoothRoundRect(x, y, w, h, r, edge);
+    cv->fillSmoothRoundRect(x + stroke, y + stroke, w - 2 * stroke, h - 2 * stroke, r > stroke ? r - stroke : 0, fill);
+}
+void ui_fill_rect(int x, int y, int w, int h, uint32_t color) { cv->fillRect(x, y, w, h, color); }
+void ui_wide_line(int x0, int y0, int x1, int y1, float half_width, uint32_t color)
+{
+    cv->drawWideLine(x0, y0, x1, y1, half_width, color);
+}
+void ui_arc(float cx, float cy, float r, float a0, float a1, float half_width, uint32_t color)
+{
+    const int n = 2 + (int)(fabsf(a1 - a0) * r / 400.0f * 3.14159f);  // a segment every ~7 px of arc
+    float px = cx + r * cosf(a0 * (float)M_PI / 180), py = cy + r * sinf(a0 * (float)M_PI / 180);
+    for (int i = 1; i <= n; i++) {
+        float a = (a0 + (a1 - a0) * i / n) * (float)M_PI / 180;
+        float x = cx + r * cosf(a), y = cy + r * sinf(a);
+        cv->drawWideLine((int)lroundf(px), (int)lroundf(py), (int)lroundf(x), (int)lroundf(y), half_width, color);
+        px = x; py = y;
+    }
 }
 
 void ui_init(void)
@@ -84,15 +189,101 @@ void ui_init(void)
     pband[1] = video_band(1, NULL);
     PBAND = (int)(bytes / (SIDE * 2)) & ~1;
     if (!pband[0] || !pband[1] || PBAND < 2) ESP_LOGE(TAG, "no band buffers to push the canvas through");
+    for (int f = 0; f < UF_COUNT; f++) kfont((ui_font_t)f);  // load them all now: video.cpp uses them from other tasks
     ui_clear();
 }
 
-void ui_clear(void) { cv->fillScreen(UI_INK); }
+// Keenan's frames. Blurt's and Scrib's text screens wear their faces' ring: 5 px wide, centred 221 px out, in their
+// colour. The setup screens (Figma 1620:2) wear a thin stone ring (1 px on his 244 px circle, r 115.5) with the title
+// in spaced mono capitals over the top (r 104, 4.13 degrees a letter) and the hint along the bottom (r 105, 3.28).
+static const int RING_OUT = 223, RING_IN = 218;
+static uint32_t ring_color = UI_RING;
+static bool tinted, rim_bottom_used;
 
-void ui_caption(const char *text) { line_at(text, -GLASS_R + 52, &fonts::FreeSans9pt7b, UI_MUTED, 1.0f); }
-void ui_title(const char *text, uint32_t color) { line_at(text, -24, &fonts::FreeSansBold18pt7b, color, 1.0f); }
-void ui_status(const char *text, uint32_t color) { line_at(text, 34, &fonts::FreeSans12pt7b, color, 1.0f); }
-void ui_hint(const char *text, uint32_t color) { line_at(text, GLASS_R - 100, &fonts::FreeSans12pt7b, color, 1.0f); }
+void ui_clear_tint(uint32_t ring)
+{
+    ring_color = ring;
+    tinted = ring != UI_RING;
+    rim_bottom_used = false;
+    cv->fillScreen(UI_INK);
+    if (tinted) {
+        cv->fillSmoothCircle(ui_cx(), ui_cy(), RING_OUT, ring);
+        cv->fillSmoothCircle(ui_cx(), ui_cy(), RING_IN, UI_INK);
+    } else {
+        cv->fillSmoothCircle(ui_cx(), ui_cy(), 222, ring);
+        cv->fillSmoothCircle(ui_cx(), ui_cy(), 220, UI_INK);
+    }
+}
+
+void ui_clear(void) { ui_clear_tint(UI_RING); }
+
+// Capitals along the rim, centred on the top or bottom, each letter turned to face the centre (top: reading over
+// the arc; bottom: reading along the smile). Each glyph goes through a small sprite rotated with anti-aliasing:
+// M5GFX can't draw turned text itself.
+static void rim_text(const char *text, bool top, uint32_t color)
+{
+    static M5Canvas *glyph;
+    if (!text || !*text) return;
+    if (!glyph) {
+        glyph = new M5Canvas(cv);
+        glyph->setColorDepth(16);
+        glyph->setPsram(true);
+        if (!glyph->createSprite(28, 28)) return;
+        glyph->setTextDatum(middle_center);
+    }
+    char up[64];
+    int n = 0;
+    for (const char *p = text; *p && n < (int)sizeof up - 1; p++) up[n++] = (*p >= 'a' && *p <= 'z') ? *p - 32 : *p;
+    up[n] = 0;
+    const float r = ui_figs(top ? 104.0f : 105.0f);
+    float step = top ? 4.13f : 3.28f;  // degrees a letter
+    if (n > 1 && step * (n - 1) > 150.0f) step = 150.0f / (n - 1);  // long hints stay within 150 degrees
+    const float half = step * (n - 1) / 2.0f;
+    glyph->setFont(kfont(top ? UF_MONO_17 : UF_MONO_15));
+    glyph->setTextColor(color);
+    for (int i = 0; i < n; i++) {
+        if (up[i] == ' ') continue;
+        const float a = top ? -90.0f - half + step * i : 90.0f + half - step * i;  // degrees, screen coordinates
+        const float rad = a * (float)M_PI / 180.0f;
+        const char ch[2] = { up[i], 0 };
+        glyph->fillScreen(TFT_BLACK);
+        glyph->drawString(ch, 14, 14);
+        glyph->pushRotateZoomWithAA(cv, ui_cx() + r * cosf(rad), ui_cy() + r * sinf(rad), top ? a + 90.0f : a - 90.0f,
+                                    1.0f, 1.0f, (uint32_t)TFT_BLACK);
+    }
+}
+
+void ui_caption(const char *text) { rim_text(text, true, tinted ? ring_color : UI_N300); }
+
+// The largest of the fonts that fits the chord at dy.
+static ui_font_t fit_font(const char *s, int dy, const ui_font_t *sizes, int n)
+{
+    const float avail = 2.0f * chord_half(dy, TEXT_MARGIN);
+    for (int i = 0; i < n - 1; i++)
+        if (ui_text_width(sizes[i], s, 0) <= avail) return sizes[i];
+    return sizes[n - 1];
+}
+
+void ui_title(const char *text, uint32_t color)
+{
+    static const ui_font_t sizes[] = { UF_SERIF_53, UF_SERIF_48, UF_SERIF_36, UF_SERIF_25 };
+    const int dy = -15;
+    ui_draw_text(fit_font(text, dy, sizes, 4), text, ui_cx(), ui_cy() + dy, color, UI_CENTER, 0);
+}
+
+void ui_status(const char *text, uint32_t color)
+{
+    static const ui_font_t sizes[] = { UF_MONO_17, UF_MONO_15, UF_MONO_13 };
+    const int dy = 33;
+    ui_draw_text(fit_font(text, dy, sizes, 3), text, ui_cx(), ui_cy() + dy, color, UI_CENTER, 0);
+}
+
+void ui_hint(const char *text, uint32_t color)
+{
+    if (!text || !*text) return;
+    rim_text(text, false, !tinted ? UI_N400 : color == UI_MUTED ? UI_MUTED : ring_color);
+    rim_bottom_used = true;
+}
 
 int ui_text(const char *text, int y_top, uint32_t color, int small)
 {
@@ -107,7 +298,7 @@ int ui_text(const char *text, int y_top, uint32_t color, int small)
     int y = y_top;
     while (*p && y < ui_cy() + GLASS_R - 40) {
         while (*p == ' ') p++;
-        float avail = 2.0f * chord_half(y + lh / 2 - ui_cy(), 22);
+        float avail = 2.0f * chord_half(y + lh / 2 - ui_cy(), TEXT_MARGIN);
         // Take words while they fit.
         int n = 0, last_fit = 0;
         const char *q = p;
@@ -162,7 +353,7 @@ static int tail_layout(const tail_word_t *w, int nw, int start, int y_top, int l
     while (i < nw && lines < TAIL_LINES) {
         int top = y - ui_cy(), bot = y + lh - ui_cy();
         int far = abs(top) > abs(bot) ? top : bot;  // the narrower edge of this line
-        float avail = tail_box_w > 0 ? (float)tail_box_w : 2.0f * chord_half(far, 22);
+        float avail = tail_box_w > 0 ? (float)tail_box_w : 2.0f * chord_half(far, TEXT_MARGIN);
         line_start[lines++] = i;
         int width = w[i++].w;
         while (i < nw && width + sp + w[i].w <= avail) width += sp + w[i++].w;
@@ -269,7 +460,7 @@ int ui_text_page(const char *text, uint32_t color, uint32_t color_head, int y_to
     while (i < nw && nl < PAGE_LINES) {
         if (y + lh > y_bottom && y > y_top) { pg++; y = y_top; }
         int top = y - ui_cy(), bot = y + lh - ui_cy();
-        float avail = 2.0f * chord_half(abs(top) > abs(bot) ? top : bot, 22);
+        float avail = 2.0f * chord_half(abs(top) > abs(bot) ? top : bot, TEXT_MARGIN);
         ln[nl].first = (int16_t)i;
         int width = w[i++].w;
         while (i < nw && !w[i].run && width + sp + w[i].w <= avail) width += sp + w[i++].w;
@@ -469,12 +660,14 @@ void ui_face_forget(void)
 
 void ui_mode_dots(int index, int count)
 {
-    line_at("blue: next", GLASS_R - 58, &fonts::FreeSans9pt7b, UI_MUTED, 1.0f);
-    const int gap = 16, y = ui_cy() + GLASS_R - 32;
-    int x = ui_cx() - ((count - 1) * gap) / 2;
-    for (int i = 0; i < count; i++, x += gap) {
-        if (i == index) cv->fillCircle(x, y, 4, UI_ACCENT);
-        else cv->drawCircle(x, y, 4, UI_ACCENT2);
+    if (!rim_bottom_used) ui_hint("BLUE:NEXT", UI_MUTED);
+    // On an arc 90 px (Figma) out, 6.59 degrees apart, centred on the bottom.
+    const float r = ui_figs(90.0f), step = 6.59f;
+    for (int i = 0; i < count; i++) {
+        const float a = (90.0f + step * ((count - 1) / 2.0f - i)) * (float)M_PI / 180.0f;
+        const int x = (int)lroundf(ui_cx() + r * cosf(a)), y = (int)lroundf(ui_cy() + r * sinf(a));
+        if (i == index) cv->fillSmoothCircle(x, y, ui_figs(3.0f), UI_PAPER);
+        else cv->fillSmoothCircle(x, y, ui_figs(2.2f), UI_B400);
     }
 }
 
@@ -566,7 +759,7 @@ void ui_log(const char *fmt, ...)
     taskEXIT_CRITICAL(&ring_lock);
 }
 
-void ui_draw_log(void)
+int ui_log_lines(char (*out)[LOG_W], int max)
 {
     char copy[LOG_LINES][LOG_W];
     int start;
@@ -574,15 +767,17 @@ void ui_draw_log(void)
     memcpy(copy, ring, sizeof copy);
     start = ring_next;
     taskEXIT_CRITICAL(&ring_lock);
-    cv->setFont(&fonts::FreeSans9pt7b);
-    cv->setTextColor(UI_PAPER);
-    cv->setTextDatum(middle_center);
-    const int lh = 26, y0 = ui_cy() - 5 * lh - 20;
+    int n = 0;
     for (int i = 0; i < LOG_LINES; i++) {
         const char *s = copy[(start + i) % LOG_LINES];
-        int dy = y0 + i * lh - ui_cy();
-        fit_scale(s, dy, 0.9f);
-        cv->drawString(s, ui_cx(), ui_cy() + dy);
+        if (*s) n++;
     }
-    cv->setTextSize(1.0f);
+    int skip = n > max ? n - max : 0, k = 0;
+    for (int i = 0; i < LOG_LINES && k < max; i++) {
+        const char *s = copy[(start + i) % LOG_LINES];
+        if (!*s) continue;
+        if (skip) { skip--; continue; }
+        strlcpy(out[k++], s, LOG_W);
+    }
+    return k;
 }

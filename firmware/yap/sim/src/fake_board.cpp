@@ -29,6 +29,13 @@ void board_set_speaker_amp(bool on) { ESP_LOGI(TAG, "speaker amp %s", on ? "on" 
 void board_arm_mic(void) {}
 i2c_master_bus_handle_t board_i2c_bus(void) { return nullptr; }
 const char *board_power_why(void) { return "simulator start"; }
+bool board_battery(int *mv, int *percent, bool *usb)
+{
+    *mv = 3950;  // a watch at about three quarters, off USB
+    *percent = 77;
+    *usb = false;
+    return true;
+}
 int board_power_button(void) { return 0; }  // the P key posts IN_POWER_OFF directly (sim_input.cpp)
 void board_power_off(void) { ESP_LOGW(TAG, "power off requested: the simulator stays on (the watch would be off)"); }
 

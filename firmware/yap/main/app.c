@@ -30,10 +30,11 @@ void app_present(void)
 
 static void log_mem(const char *what)
 {
-    ui_log("%s %s: int %uK min %uK, psram %uK", what, modes[cur]->name,
-           (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
-           (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
-           (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+    // On the Log screen: "enter Blurt" with the free internal RAM in its own column (the summary has the rest).
+    ui_log("%s %s\t%uK", what, modes[cur]->name, (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
+    ESP_LOGI(TAG, "APP mem int %uK min %uK, psram %uK", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
     ESP_LOGI(TAG, "APP mem largest internal block %u B, app stack free %u B",
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
              (unsigned)uxTaskGetStackHighWaterMark(NULL));
@@ -58,7 +59,7 @@ static void power_off(void)
     ui_clear();
     ui_caption("POWER");
     ui_title("Turning off", UI_PAPER);
-    ui_status("click the power button to turn on", UI_MUTED);
+    ui_status("click the power button to turn on", UI_N300);
     ui_present();
     vTaskDelay(pdMS_TO_TICKS(600));
     board_power_off();

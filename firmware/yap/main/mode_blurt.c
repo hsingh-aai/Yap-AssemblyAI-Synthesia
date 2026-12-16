@@ -80,7 +80,7 @@ static void draw_wave(void)
 static void face(const char *title, const char *status, uint32_t status_color, const char *hint, uint32_t hint_color)
 {
     face_off(&anim);
-    ui_clear();
+    ui_clear_tint(UI_BLURT);
     ui_caption("BLURT");
     ui_title(title, UI_PAPER);
     if (status) ui_status(status, status_color);

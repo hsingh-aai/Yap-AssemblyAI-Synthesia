@@ -34,6 +34,10 @@ i2c_master_bus_handle_t board_i2c_bus(void);
 /// Why the watch started (ESP reset reason and the power chip's wake source), for the boot log.
 const char *board_power_why(void);
 
+/// The battery, from the power chip: voltage (mV), a rough charge level (0-100, from the voltage), and whether USB
+/// power is in (then it's charging, and the level reads a little high). False if the chip didn't answer.
+bool board_battery(int *mv, int *percent, bool *usb);
+
 /// Power-button clicks the power chip saw since the last call: 0 none, 1 single click, 2 double click.
 int board_power_button(void);
 

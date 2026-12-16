@@ -306,6 +306,34 @@ esp_codec_dev_handle_t get_record_handle(void) { return rec_dev; }
 i2c_master_bus_handle_t board_i2c_bus(void) { return i2c_bus; }
 const char *board_power_why(void) { return power_why; }
 
+// Battery: VBAT_L/H (0x22/0x23) is a 12-bit reading in mV, which the PM1 keeps updated (M5PM1 library: readVbat).
+// PWR_SRC (0x04) reads as flags on the StopWatch: 0x01 USB 5V in, 0x04 battery (0x05 seen on USB with a battery).
+// Charge level from a Li-ion resting-voltage curve: good to ~10%, which is all a watch face needs.
+static int battery_percent(int mv)
+{
+    static const int curve[][2] = { { 3300, 0 },  { 3450, 5 },  { 3620, 10 }, { 3690, 20 }, { 3720, 30 }, { 3750, 40 },
+                                    { 3790, 50 }, { 3840, 60 }, { 3900, 70 }, { 3970, 80 }, { 4050, 90 }, { 4150, 100 } };
+    const int n = sizeof curve / sizeof curve[0];
+    if (mv <= curve[0][0]) return 0;
+    for (int i = 1; i < n; i++)
+        if (mv < curve[i][0])
+            return curve[i - 1][1] + (mv - curve[i - 1][0]) * (curve[i][1] - curve[i - 1][1]) / (curve[i][0] - curve[i - 1][0]);
+    return 100;
+}
+
+bool board_battery(int *mv, int *percent, bool *usb)
+{
+    if (!pm1_dev) return false;
+    uint8_t reg = 0x22, v[2] = { 0 }, src = 0;
+    if (i2c_master_transmit_receive(pm1_dev, &reg, 1, v, 2, 50) != ESP_OK) return false;
+    reg = 0x04;
+    if (i2c_master_transmit_receive(pm1_dev, &reg, 1, &src, 1, 50) != ESP_OK) return false;
+    *mv = (v[0] | (v[1] << 8)) & 0x0FFF;
+    *percent = battery_percent(*mv);
+    *usb = src & 0x01;
+    return true;
+}
+
 // The PM1 only reports power-button clicks (IRQ_STATUS3 bit0 = click, bit2 = double click); turning off is the
 // firmware's job (M5Unified does the same: getPekPress + powerOff). Clear only the bits we consume.
 int board_power_button(void)

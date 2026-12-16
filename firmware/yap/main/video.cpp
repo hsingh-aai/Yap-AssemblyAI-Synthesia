@@ -10,6 +10,7 @@
 #include "video.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "esp_heap_caps.h"
@@ -25,6 +26,7 @@
 #include <M5GFX.h>
 #include <lgfx/v1/panel/Panel_CO5300.hpp>
 #include "JPEGDEC.h"
+#include "ui_canvas.hpp"
 
 static const char *TAG = "video";
 
@@ -462,18 +464,36 @@ static void display_task(void *)
     }
 }
 
+// The avatar's status between frames, in Keenan's setup style: the disc, the thin ring, a serif headline and a mono
+// line. It draws straight to the panel (callers include LiveKit's tasks, and ui_present() needs this lock), so text
+// is drawn over an explicit background colour: the panel can't be read back for blending.
 extern "C" void video_status(const char *line1, const char *line2, int force)
 {
     if (!video_active) return;  // another carousel mode owns the screen
     if (!force && now_ms() - lastFrameMs < 1500) return;  // the avatar is on screen: don't cover it
+    char head[40];
+    snprintf(head, sizeof head, "%s", line1 ? line1 : "");
+    if (head[0] >= 'a' && head[0] <= 'z') head[0] -= 32;
+    const int cx = lcd.width() / 2, cy = lcd.height() / 2;
     xSemaphoreTake(lcd_mtx, portMAX_DELAY);
-    lcd.fillScreen(TFT_BLACK);
+    lcd.startWrite();
+    lcd.fillScreen(UI_INK);
+    lcd.drawCircle(cx, cy, 221, UI_RING);
+    lcd.drawCircle(cx, cy, 220, UI_RING);
     drawnD = 0;
-    lcd.setTextColor(TFT_WHITE);
     lcd.setTextDatum(middle_center);
-    lcd.setTextSize(2);
-    lcd.drawString(line1 ? line1 : "", lcd.width() / 2, lcd.height() / 2 - 16);
-    lcd.drawString(line2 ? line2 : "", lcd.width() / 2, lcd.height() / 2 + 16);
+    lcd.setTextSize(1);
+    static const ui_font_t heads[] = { UF_SERIF_53, UF_SERIF_48, UF_SERIF_36 };
+    for (ui_font_t f : heads) {  // the biggest headline that fits inside the ring
+        lcd.setFont(ui_font_ptr(f));
+        if (lcd.textWidth(head) <= 360 || f == UF_SERIF_36) break;
+    }
+    lcd.setTextColor(UI_PAPER, UI_INK);
+    lcd.drawString(head, cx, cy - 15);
+    lcd.setFont(ui_font_ptr(UF_MONO_17));
+    lcd.setTextColor(UI_N300, UI_INK);
+    if (line2 && *line2) lcd.drawString(line2, cx, cy + 33);
+    lcd.endWrite();
     xSemaphoreGive(lcd_mtx);
 }
 
