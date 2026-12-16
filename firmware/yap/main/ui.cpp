@@ -646,6 +646,46 @@ bool ui_face_restore(int x, int y, int w, int h)
 }
 
 void ui_face_present(int x, int y, int w, int h) { ui_present_rect(FACE_O + x, FACE_O + y, w, h); }
+bool ui_face_patch_size(const uint8_t *jpg, size_t len, int *w, int *h) { return jpeg_size(jpg, len, w, h); }
+
+// The overlay's pixels inside the patch rectangle, as canvas offsets and colours: a few thousand for the rim labels.
+// Redrawing the labels themselves on every step costs ~600 ms (the blanking band is hundreds of anti-aliased lines).
+static struct { uint32_t at; uint16_t c; } *ov_px;
+static int ov_n, ov_cap;
+
+void ui_face_overlay_grab(int x, int y, int w, int h)
+{
+    ov_n = 0;
+    const uint16_t *canvas = (const uint16_t *)cv->getBuffer();
+    if (!canvas || !face_base || x < 0 || y < 0) return;
+    if (x + w > 466) w = 466 - x;
+    if (y + h > 466) h = 466 - y;
+    for (int pass = 0; pass < 2; pass++) {  // count, then fill
+        int n = 0;
+        for (int r = 0; r < h; r++) {
+            const size_t row = (size_t)(FACE_O + y + r) * SIDE + FACE_O + x;
+            for (int i = 0; i < w; i++)
+                if (canvas[row + i] != face_base[row + i]) {
+                    if (pass) { ov_px[n].at = (uint32_t)(row + i); ov_px[n].c = canvas[row + i]; }
+                    n++;
+                }
+        }
+        if (pass) { ov_n = n; break; }
+        if (n > ov_cap) {
+            heap_caps_free(ov_px);
+            ov_px = (decltype(ov_px))heap_caps_malloc((size_t)n * sizeof *ov_px, MALLOC_CAP_SPIRAM);
+            ov_cap = ov_px ? n : 0;
+        }
+        if (!n || !ov_px) return;
+    }
+}
+
+void ui_face_overlay_put(void)
+{
+    uint16_t *canvas = (uint16_t *)cv->getBuffer();
+    if (!canvas) return;
+    for (int i = 0; i < ov_n; i++) canvas[ov_px[i].at] = ov_px[i].c;
+}
 
 void ui_face_bars(const float *h_fig, int n, float x0_fig, float pitch_fig, float w_fig, float cy_fig, uint32_t color,
                   int rx, int ry, int rw, int rh)

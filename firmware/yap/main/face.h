@@ -6,7 +6,8 @@
 //
 // A face_anim_t shows one state and plays it back and forth: a pause on each key frame, then the in-betweens.
 // An optional overlay draws on top whenever the whole face is redrawn (Scrib's live transcript, which sits below the
-// moving part, so frame steps don't touch it).
+// moving part, so frame steps don't touch it). An overlay the moving part crosses (the rim labels on the idle faces)
+// is shown with face_show_labeled: what it drew over the moving part is kept, and put back after every step.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -34,12 +35,15 @@ typedef struct {
     int64_t next_us;
     int px, py, pw, ph;                    // the patches' rectangle (face px)
     void (*overlay)(void);
+    bool overlay_steps;                    // the overlay crosses the patches: redraw it over each step
     bool on;
     bool still;                            // hold frame 0 (the mode draws on it, e.g. Blurt's live waveform)
 } face_anim_t;
 
 /// Show `state` from its first key frame and start playing it.
 void face_show(face_anim_t *a, face_who_t who, face_state_t state, void (*overlay)(void));
+/// As face_show, for an overlay the moving part crosses: each frame step puts its pixels back.
+void face_show_labeled(face_anim_t *a, face_who_t who, face_state_t state, void (*overlay)(void));
 /// As face_show, but hold the first key frame: the mode animates it itself.
 void face_show_still(face_anim_t *a, face_who_t who, face_state_t state);
 /// Call from the mode's tick: steps the animation when it's due. Returns true if it drew.

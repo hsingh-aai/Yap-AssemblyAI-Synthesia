@@ -93,7 +93,7 @@ static void idle_labels(void) { ui_face_labels("DICTATION", UI_HINT_SELECT, UI_B
 static void idle_face(void)
 {
     if (!stt_has_key()) face("Dictation", "no AssemblyAI key on this watch", UI_ERROR, "provision with --aai", UI_MUTED);
-    else face_show(&anim, FACE_BLURT, FACE_IDLE, idle_labels);
+    else face_show_labeled(&anim, FACE_BLURT, FACE_IDLE, idle_labels);
 }
 
 static void nothing_face(const char *why)

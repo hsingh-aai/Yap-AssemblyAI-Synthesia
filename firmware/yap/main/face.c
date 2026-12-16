@@ -54,16 +54,18 @@ static void draw_full(face_anim_t *a)
     const face_jpg_t *p = a->step > 0 ? a->frame[a->step] : NULL;
     if (p) ui_face_patch(p->data, p->len, p->x, p->y, &a->pw, &a->ph);
     if (a->overlay) a->overlay();
+    if (a->overlay_steps && a->step == 0 && a->pw) ui_face_overlay_grab(a->px, a->py, a->pw, a->ph);
     ui_present();  // no carousel dots: they'd sit on the rim lettering
     timed(a->frame[0] ? a->frame[0]->name : "?", t0);
 }
 
-static void start(face_anim_t *a, face_who_t who, face_state_t state, void (*overlay)(void), bool still)
+static void start(face_anim_t *a, face_who_t who, face_state_t state, void (*overlay)(void), bool steps, bool still)
 {
     memset(a, 0, sizeof *a);
     a->who = who;
     a->state = state;
     a->overlay = overlay;
+    a->overlay_steps = overlay && steps;
     a->still = still;
     a->steps = 1;
     a->frame[0] = find(who, state, 0);
@@ -74,6 +76,8 @@ static void start(face_anim_t *a, face_who_t who, face_state_t state, void (*ove
         a->steps = FACE_STEPS;
         a->px = a->frame[1]->x;
         a->py = a->frame[1]->y;
+        if (a->overlay_steps && !ui_face_patch_size(a->frame[1]->data, a->frame[1]->len, &a->pw, &a->ph))
+            a->pw = a->ph = 0;
     }
     a->dir = 1;
     a->hold_ms = TIMING[state].hold_ms;
@@ -85,10 +89,15 @@ static void start(face_anim_t *a, face_who_t who, face_state_t state, void (*ove
 
 void face_show(face_anim_t *a, face_who_t who, face_state_t state, void (*overlay)(void))
 {
-    start(a, who, state, overlay, false);
+    start(a, who, state, overlay, false, false);
 }
 
-void face_show_still(face_anim_t *a, face_who_t who, face_state_t state) { start(a, who, state, NULL, true); }
+void face_show_labeled(face_anim_t *a, face_who_t who, face_state_t state, void (*overlay)(void))
+{
+    start(a, who, state, overlay, true, false);
+}
+
+void face_show_still(face_anim_t *a, face_who_t who, face_state_t state) { start(a, who, state, NULL, false, true); }
 
 bool face_tick(face_anim_t *a, int64_t now_us)
 {
@@ -106,6 +115,7 @@ bool face_tick(face_anim_t *a, int64_t now_us)
         const face_jpg_t *p = a->frame[a->step];
         ui_face_patch(p->data, p->len, p->x, p->y, &a->pw, &a->ph);
     }
+    if (a->pw && a->overlay_steps) ui_face_overlay_put();  // the step covered part of the overlay: put it back
     if (a->pw) ui_face_present(a->px, a->py, a->pw, a->ph);
     bool at_key = a->step == 0 || a->step == a->steps - 1;
     if (at_key) a->dir = -a->dir;

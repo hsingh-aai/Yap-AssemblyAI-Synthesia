@@ -93,6 +93,12 @@ bool ui_face_patch(const uint8_t *jpg, size_t len, int x, int y, int *w, int *h)
 bool ui_face_restore(int x, int y, int w, int h);
 /// Push a rectangle of the face to the screen.
 void ui_face_present(int x, int y, int w, int h);
+/// A patch JPEG's size, without decoding it.
+bool ui_face_patch_size(const uint8_t *jpg, size_t len, int *w, int *h);
+/// Remember what an overlay drew inside a face rectangle (face px): the pixels that differ from the face's base. Call
+/// on the first key frame, after the overlay. ui_face_overlay_put() writes them back over a patch, without redrawing.
+void ui_face_overlay_grab(int x, int y, int w, int h);
+void ui_face_overlay_put(void);
 /// Live bars (Blurt's waveform), in Figma units (122 px face): n bars of height h_fig[i], the first centred at
 /// x0_fig, pitch_fig apart, w_fig wide, centred on cy_fig. Restores and pushes the rectangle rx,ry,rw,rh (face px).
 void ui_face_bars(const float *h_fig, int n, float x0_fig, float pitch_fig, float w_fig, float cy_fig, uint32_t color,

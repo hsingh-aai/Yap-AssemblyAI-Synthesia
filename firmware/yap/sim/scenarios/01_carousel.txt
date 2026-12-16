@@ -1,9 +1,13 @@
 # The carousel: blue steps through every mode's resting face and wraps round; yellow + blue goes home from anywhere.
 shot carousel_1_blurt
+wait 1800
+shot carousel_1_blurt_blinked
 b
 until enter Notetaker
 wait 300
 shot carousel_2_notetaker
+wait 1800
+shot carousel_2_notetaker_blinked
 b
 until enter Avatar
 wait 300
