@@ -265,6 +265,12 @@ static esp_err_t init_es8311(void)
     rec_dev = esp_codec_dev_new(&in_cfg);
     ESP_RETURN_ON_FALSE(rec_dev, ESP_FAIL, TAG, "record dev");
 
+    // As loud as it goes. The default curve tops out at 0 dB, and the driver then takes off the amp's gain (2.4 dB with
+    // pa_gain 6 into 5 V), so volume 100 left the DAC at -2.4 dB. This curve puts 100 at +6 dB on the DAC (8.4 dB
+    // louder): past that, speech peaks clip into distortion.
+    static esp_codec_dev_vol_map_t loud[] = { { .vol = 0, .db_value = -50.0f }, { .vol = 100, .db_value = 8.4f } };
+    esp_codec_dev_vol_curve_t curve = { .vol_map = loud, .count = 2 };
+    esp_codec_dev_set_vol_curve(play_dev, &curve);
     esp_codec_dev_set_out_vol(play_dev, CONFIG_LK_EXAMPLE_SPEAKER_VOLUME);
     esp_codec_dev_set_in_gain(rec_dev, BOARD_MIC_GAIN_DB);  // cached, applied on every open (LiveKit and audio.c)
 
