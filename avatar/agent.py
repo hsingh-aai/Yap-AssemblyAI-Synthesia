@@ -61,6 +61,25 @@ load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 log = logging.getLogger("juno")
 
 AVATAR_ID = os.environ["AVATAR_ID"]
+# The faces take turns: each new room gets the next one, so every other session
+# is the animal avatar instead of Jenny. AVATAR_ID_ALT overrides the second face
+# (comma-separate several to rotate through more).
+AVATAR_IDS = [AVATAR_ID] + [a.strip() for a in os.getenv(
+    "AVATAR_ID_ALT", "f00a7132-7032-4bde-9438-fa31b8a2339a").split(",") if a.strip()]
+TURN_FILE = Path(__file__).parent / ".avatar_turn"  # gitignored; survives restarts
+
+
+def next_avatar_id() -> str:
+    """The face for this room, and move the turn on for the next one."""
+    try:
+        turn = int(TURN_FILE.read_text().strip() or 0)
+    except (OSError, ValueError):
+        turn = 0
+    try:
+        TURN_FILE.write_text(str(turn + 1))
+    except OSError:
+        pass
+    return AVATAR_IDS[turn % len(AVATAR_IDS)]
 # Fast and non-reasoning, which on this gateway is not a preference but a
 # requirement: claude-haiku-5-5 answered this exact prompt in 1.9 s with
 # reasoning_tokens=120, finish_reason=max_tokens and an empty string. It
@@ -218,8 +237,10 @@ async def entrypoint(ctx: JobContext) -> None:
         metrics.log_metrics(ev.metrics)
 
     # Must attach before session.start().
+    avatar_id = next_avatar_id()
+    log.info("avatar for %s: %s", ctx.room.name, avatar_id)
     avatar = synthesia.AvatarSession(
-        synthesia.AvatarConfig(avatar_ids=[AVATAR_ID]),
+        synthesia.AvatarConfig(avatar_ids=[avatar_id]),
         join_timeout=60.0,
     )
     for attempt in range(3):

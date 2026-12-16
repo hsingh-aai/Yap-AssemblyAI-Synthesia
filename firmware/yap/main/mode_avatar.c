@@ -37,7 +37,7 @@ static void draw_idle(void)
         ui_fill_rrect(ui_fig(x), ui_fig(137.5f - h / 2), ui_figs(2), ui_figs(h), 2, i % 2 ? UI_N300 : UI_N100);
     }
     ui_draw_text(UF_MONO_17, "hold yellow to talk", ui_cx(), ui_fig(164.4f), UI_N300, UI_CENTER, 0);
-    ui_hint("TAP TO START", UI_MUTED);
+    ui_hint(UI_HINT_SELECT, UI_MUTED);
     app_present();
 }
 

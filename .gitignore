@@ -5,3 +5,5 @@ build/
 .venv/
 !.env.example
 avatar/scripts/out/
+avatar/.avatar_turn
+__pycache__/

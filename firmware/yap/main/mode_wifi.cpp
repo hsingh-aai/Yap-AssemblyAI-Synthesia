@@ -80,6 +80,7 @@ static void draw_status(void)
         ui_draw_text(UF_MONO_17, wifi_why(), ui_cx(), my, UI_N300, UI_CENTER, 0);
     }
     pill_button(on ? "TAP TO CHANGE" : "TAP TO PICK", meta_y + 11 + 13);
+    ui_hint(on ? "YELLOW: CHANGE   BLUE: NEXT PAGE" : "YELLOW: PICK   BLUE: NEXT PAGE", UI_MUTED);
     app_present();
 }
 

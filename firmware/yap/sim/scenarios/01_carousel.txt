@@ -1,7 +1,7 @@
 # The carousel: blue steps through every mode's resting face and wraps round; yellow + blue goes home from anywhere.
 shot carousel_1_blurt
 b
-until enter Scrib
+until enter Notetaker
 wait 300
 shot carousel_2_notetaker
 b
@@ -21,7 +21,7 @@ until enter Log
 wait 300
 shot carousel_6_log
 b
-until enter Blurt
+until enter Dictation
 wait 300
 shot carousel_7_wraps_to_blurt
 b
@@ -30,7 +30,7 @@ until enter Avatar
 wait 300
 shot carousel_8_avatar_before_home
 home
-until enter Blurt
+until enter Dictation
 wait 300
 shot carousel_9_home_from_avatar
 expect-log app: home

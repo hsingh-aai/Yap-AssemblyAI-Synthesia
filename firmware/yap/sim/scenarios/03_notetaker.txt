@@ -1,6 +1,6 @@
 # Scrib (the notetaker): talk, then the LLM Gateway turns it into a summary and a to-do list (transcript "note").
 b
-until enter Scrib
+until enter Notetaker
 wait 300
 stt note
 a

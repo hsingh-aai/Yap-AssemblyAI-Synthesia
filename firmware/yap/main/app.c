@@ -30,7 +30,7 @@ void app_present(void)
 
 static void log_mem(const char *what)
 {
-    // On the Log screen: "enter Blurt" with the free internal RAM in its own column (the summary has the rest).
+    // On the Log screen: "enter Dictation" with the free internal RAM in its own column (the summary has the rest).
     ui_log("%s %s\t%uK", what, modes[cur]->name, (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
     ESP_LOGI(TAG, "APP mem int %uK min %uK, psram %uK", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),

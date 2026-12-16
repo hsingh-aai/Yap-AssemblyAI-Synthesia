@@ -2,11 +2,11 @@
 options no-wifi no-room no-key
 shot unprovisioned_wifi
 home
-until enter Blurt
+until enter Dictation
 wait 300
 shot unprovisioned_blurt_no_key
 b
-until enter Scrib
+until enter Notetaker
 wait 300
 shot unprovisioned_notes_no_key
 b

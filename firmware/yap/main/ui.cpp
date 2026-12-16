@@ -255,6 +255,18 @@ static void rim_text(const char *text, bool top, uint32_t color)
 
 void ui_caption(const char *text) { rim_text(text, true, tinted ? ring_color : UI_N300); }
 
+void ui_face_labels(const char *title, const char *hint, uint32_t color)
+{
+    // The faces' disc is #181810 (the JPEG's own black, a shade off UI_INK). Blank a band either side of the lettering
+    // radius, clear of the ring (r 220) and of the eyes, then letter it.
+    const uint32_t disc = 0x181810u;
+    const float r = ui_figs(104.5f), hw = ui_figs(7.5f);
+    ui_arc(ui_cx(), ui_cy(), r, 12.0f, 168.0f, hw, disc);
+    ui_arc(ui_cx(), ui_cy(), r, 192.0f, 348.0f, hw, disc);
+    rim_text(title, true, color);
+    rim_text(hint, false, color);
+}
+
 // The largest of the fonts that fits the chord at dy.
 static ui_font_t fit_font(const char *s, int dy, const ui_font_t *sizes, int n)
 {
@@ -660,7 +672,7 @@ void ui_face_forget(void)
 
 void ui_mode_dots(int index, int count)
 {
-    if (!rim_bottom_used) ui_hint("BLUE:NEXT", UI_MUTED);
+    if (!rim_bottom_used) ui_hint(UI_HINT_NEXT, UI_MUTED);
     // On an arc 90 px (Figma) out, 6.59 degrees apart, centred on the bottom.
     const float r = ui_figs(90.0f), step = 6.59f;
     for (int i = 0; i < count; i++) {

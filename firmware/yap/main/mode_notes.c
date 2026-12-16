@@ -81,17 +81,19 @@ static void face(const char *title, const char *status, uint32_t status_color, c
 {
     face_off(&anim);
     ui_clear_tint(UI_SCRIB);
-    ui_caption("SCRIB");
+    ui_caption("NOTETAKER");
     ui_title(title, UI_PAPER);
     if (status) ui_status(status, status_color);
     if (hint) ui_hint(hint, hint_color);
     app_present();
 }
 
+static void idle_labels(void) { ui_face_labels("NOTETAKER", UI_HINT_SELECT, UI_SCRIB); }
+
 static void idle_face(void)
 {
-    if (!stt_has_key()) face("Scrib", "no AssemblyAI key on this watch", UI_ERROR, "provision with --aai", UI_MUTED);
-    else face_show(&anim, FACE_SCRIB, FACE_IDLE, NULL);
+    if (!stt_has_key()) face("Notetaker", "no AssemblyAI key on this watch", UI_ERROR, "provision with --aai", UI_MUTED);
+    else face_show(&anim, FACE_SCRIB, FACE_IDLE, idle_labels);
 }
 
 static void nothing_face(const char *why)
@@ -113,7 +115,7 @@ static void notes_face(void)
     char hint[40];
     face_off(&anim);
     ui_clear_tint(UI_SCRIB);
-    ui_caption("SCRIB");
+    ui_caption("NOTETAKER");
     pages = ui_text_page(notes, SCRIB_TEXT, SCRIB_ACCENT, TEXT_TOP, TEXT_BOTTOM, page);
     if (pages > 1 && page < pages - 1) snprintf(hint, sizeof hint, "tap for more  %d/%d", page + 1, pages);
     else strlcpy(hint, "tap for a new note", sizeof hint);
@@ -215,7 +217,7 @@ static void enter(void)
 {
     if (!audio_start()) {
         state = FAIL;
-        face("Scrib", "the mic is busy", UI_ERROR, NULL, 0);
+        face("Notetaker", "the mic is busy", UI_ERROR, NULL, 0);
         return;
     }
     state = IDLE;
@@ -324,4 +326,4 @@ static void tick(void)
     }
 }
 
-const app_mode_t mode_notes = { "Scrib", "talk, get notes", enter, leave, event, tick };
+const app_mode_t mode_notes = { "Notetaker", "talk, get notes", enter, leave, event, tick };

@@ -57,6 +57,13 @@ void ui_status(const char *text, uint32_t color);
 /// On the setup screens it is neutral/400; on Blurt's and Scrib's it takes their ring colour, and UI_MUTED (a "wait"
 /// note, not an action) stays muted. "" draws nothing.
 void ui_hint(const char *text, uint32_t color);
+/// On one of Keenan's face JPEGs (the carousel's resting faces): cover the hint baked into its rim and letter the
+/// mode's name over the top and what the buttons do along the bottom, in `color`. For a face_show() overlay.
+void ui_face_labels(const char *title, const char *hint, uint32_t color);
+/// What every carousel screen says along the bottom when it has nothing of its own.
+#define UI_HINT_NEXT "BLUE: NEXT PAGE"
+/// ... and with something to start: the yellow button (or a tap) picks it.
+#define UI_HINT_SELECT "YELLOW: SELECT   BLUE: NEXT PAGE"
 
 /// Word-wrapped text from y_top down, each line fitted to the circle's width at its height. Returns the y after it.
 int ui_text(const char *text, int y_top, uint32_t color, int small);
@@ -130,7 +137,7 @@ void ui_level(float level, int dy, uint32_t color);
 void ui_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 /// Copy out the log ring, oldest first: up to max lines of up to len bytes each. A line may carry a value after a tab
-/// ("enter Blurt\t33K"), which the Log screen sets in its own column. Returns the number of lines.
+/// ("enter Dictation\t33K"), which the Log screen sets in its own column. Returns the number of lines.
 int ui_log_lines(char (*out)[52], int max);
 
 /// Half the width of the visible circle at dy from the centre, minus margin px. For laying out rows on the round face.
