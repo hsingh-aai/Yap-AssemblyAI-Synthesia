@@ -33,6 +33,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from livekit import rtc
+import numpy as np
 from livekit.agents import (
     Agent,
     AgentSession,
@@ -81,6 +82,10 @@ LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3.5-flash-lite")
 TTS_VOICE = os.getenv("TTS_VOICE", "aai-kyla")  # matches Jenny, the AVATAR_ID default
 # Barnaby's: an older British man, warm and theatrical (AssemblyAI's description).
 ALT_TTS_VOICE = os.getenv("ALT_TTS_VOICE", "aai-hoyt")
+# Barnaby's voice is boosted before it reaches the avatar (and so the watch, whose speaker is already at its maximum).
+# +5 dB makes his speech about 5 dB louder; louder() keeps peaks under -6 dBFS so the watch's codec doesn't clip,
+# rounding off about 2% of samples. More gain means more rounding, which starts to sound squashed.
+ALT_TTS_GAIN_DB = float(os.getenv("ALT_TTS_GAIN_DB", "5"))
 
 # Who she is. Short spoken answers: every word is lip-synced and sent to a watch.
 PERSONA = """\
@@ -117,11 +122,12 @@ class Face:
     voice: str
     persona: str
     greeting: str
+    gain_db: float = 0.0
 
 
 JUNO = Face(AVATAR_ID, TTS_VOICE, PERSONA, GREETING)
 # The faces take turns: each new room gets the next one.
-FACES = [JUNO] + ([Face(ALT_AVATAR_ID, ALT_TTS_VOICE, ALT_PERSONA, ALT_GREETING)] if ALT_AVATAR_ID else [])
+FACES = [JUNO] + ([Face(ALT_AVATAR_ID, ALT_TTS_VOICE, ALT_PERSONA, ALT_GREETING, ALT_TTS_GAIN_DB)] if ALT_AVATAR_ID else [])
 
 
 def next_face() -> Face:
@@ -170,7 +176,32 @@ IDLE_TIMEOUT_S = float(os.getenv("IDLE_TIMEOUT_S", "60"))
 AVATAR_IDENTITY = "synthesia-avatar-agent"
 
 
+# The watch's codec adds +6 dB on top (board.c), so anything above -6 dBFS here would clip on the watch.
+LIMIT = 0.5
+
+
+def louder(frame: rtc.AudioFrame, gain: float) -> rtc.AudioFrame:
+    """Scale 16-bit speech by gain. A soft limiter keeps peaks under LIMIT (-6 dBFS): quiet speech passes untouched,
+    the loudest syllables are rounded off rather than clipped."""
+    x = np.frombuffer(frame.data, dtype=np.int16).astype(np.float32) * (gain / 32768.0)
+    knee = 0.7 * LIMIT
+    a = np.abs(x)
+    over = a > knee
+    a[over] = knee + (LIMIT - knee) * np.tanh((a[over] - knee) / (LIMIT - knee))
+    y = (np.sign(x) * a * 32767.0).astype(np.int16)
+    return rtc.AudioFrame(data=y.tobytes(), sample_rate=frame.sample_rate,
+                          num_channels=frame.num_channels, samples_per_channel=frame.samples_per_channel)
+
+
 class YapAgent(Agent):
+    def __init__(self, *, gain_db: float = 0.0, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self._gain = 10 ** (gain_db / 20)
+
+    async def tts_node(self, text, model_settings):
+        async for frame in Agent.default.tts_node(self, text, model_settings):
+            yield louder(frame, self._gain) if self._gain != 1.0 else frame
+
     async def on_user_turn_completed(self, turn_ctx: llm.ChatContext,
                                      new_message: llm.ChatMessage) -> None:
         if not (new_message.text_content or "").strip():
@@ -291,7 +322,7 @@ async def entrypoint(ctx: JobContext) -> None:
             await asyncio.sleep(2 * (attempt + 1))
 
     await session.start(
-        agent=YapAgent(instructions=instructions),
+        agent=YapAgent(instructions=instructions, gain_db=face.gain_db),
         room=ctx.room,
         room_options=room_io.RoomOptions(audio_input=quail_audio_input(),
                                          delete_room_on_close=True),
