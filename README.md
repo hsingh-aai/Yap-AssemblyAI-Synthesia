@@ -1,5 +1,6 @@
 # Pocket Voice
 
+Notetaker, Voice Agent and Dictation - all in one hardware!
 Firmware for the AssemblyAI "Pocket Voice" device from the
 [Product Day deck](https://claude.ai/artifact/3WTNsW2mpYDmQFju6FMDLS) — all of
 AssemblyAI's products in one pocket device, handed out at the event as an
